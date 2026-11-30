@@ -6,10 +6,10 @@
 /* 1. CHẾ ĐỘ SÁNG (Mặc định phẳng 0px chuẩn Vivo: Nền #FFFFFF, Sidebar/Topbar #F8FAFC, Viền #E2E8F0, Nhấn #1877FF) */
 :root,
 [data-theme="vivo"] {
-  --bg-canvas: #FFFFFF;
+  --bg-canvas: var(--theme-sidebar-bg);
   --bg-card: #FFFFFF;
   --bg-subtle: #F8FAFC;
-  --border-default: #E2E8F0;
+  --border-default: #D5E2F0;
   --text-primary: #0F172A;
   --text-secondary: #64748B;
   --accent-primary: #1877FF;
@@ -24,17 +24,17 @@
   --theme-input-bg: #FFFFFF;
   --theme-input-border: #CBD5E1;
 
-  --theme-sidebar-bg: #F8FAFC;
+  --theme-sidebar-bg: #EEF7FF; /* [TÙY CHỈNH NHANH] Sửa 1 chỗ đổi màu Sidebar, Nền tổng & Đăng nhập (Sáng) */
   --theme-sidebar-card: #FFFFFF;
   --theme-sidebar-active-bg: #EEF5FF;
   --theme-sidebar-active-text: #1877FF;
   --theme-avatar-bg: #1877FF;
   --theme-avatar-text: #FFFFFF;
 
-  --theme-workspace-bg: #FFFFFF;
-  --theme-topbar-bg: #F8FAFC;
+  --theme-workspace-bg: var(--theme-sidebar-bg);
+  --theme-topbar-bg: var(--theme-sidebar-bg);
   --theme-card-bg: #FFFFFF;
-  --theme-card-border: #E2E8F0;
+  --theme-card-border: #D5E2F0;
   --theme-table-th-bg: #F8FAFC;
   --theme-table-row-hover: #F8FAFC;
 
@@ -51,7 +51,7 @@
 
   --text-main: #0F172A;
   --text-muted: #64748B;
-  --border-color: #E2E8F0;
+  --border-color: #D5E2F0;
   --danger: #DC2626;
   --warning: #D97706;
   --shadow-sm: none;
@@ -120,11 +120,11 @@
   color: var(--text-primary);
 }
 
-/* Thanh nghiệp vụ (Sidebar) & Thanh hệ thống (Header / Topbar) nền var(--bg-subtle) (#F8FAFC) + viền 1px solid var(--border-default) (#E2E8F0) */
+/* Thanh nghiệp vụ (Sidebar) dùng chung biến --theme-sidebar-bg (L27) + viền phải sắc nét #CBD5E1 */
 [data-theme="vivo"] .wms-sidebar {
-  background-color: var(--bg-subtle);
+  background-color: var(--theme-sidebar-bg);
   color: var(--text-primary);
-  border-right: 1px solid var(--border-default);
+  border-right: 1px solid #CBD5E1;
   box-shadow: none;
 }
 
@@ -144,9 +144,9 @@
   color: #0F172A;
 }
 
-[data-theme="vivo"] .sidebar-brand-desc,
-[data-theme="vivo"] .user-info-greeting,
-[data-theme="vivo"] .sidebar-group-label,
+[data-theme="vivo"] .sidebar-brand-desc, [data-theme="vivo"] .user-info-greeting, [data-theme="vivo"] .sidebar-group-label {
+  color: #475569; opacity: 1;
+}
 [data-theme="vivo"] .wms-card-subtitle,
 [data-theme="vivo"] .kpi-card-label,
 [data-theme="vivo"] .kpi-card-hint,
@@ -164,7 +164,7 @@
 
 [data-theme="vivo"] .sidebar-user-card {
   background: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  border: 1px solid #CBD5E1;
   border-radius: 8px;
   box-shadow: none;
 }
@@ -189,12 +189,12 @@
 
 [data-theme="vivo"] .sidebar-menu-item:hover,
 [data-theme="vivo"] .sidebar-logout-btn:hover {
-  background: #EEF5FF;
+  background: rgba(255, 255, 255, 0.65);
   color: #1877FF;
 }
 
 [data-theme="vivo"] .sidebar-menu-item.active {
-  background: #EEF5FF;
+  background: #FFFFFF;
   color: #1877FF;
   font-weight: 700;
 }
@@ -230,7 +230,7 @@
 }
 
 [data-theme="vivo"] .sidebar-footer {
-  border-top: 1px solid #E2E8F0;
+  border-top: 1px solid #CBD5E1;
 }
 
 [data-theme="vivo"] .sidebar-mobile-close-btn,
@@ -242,15 +242,15 @@
 }
 
 [data-theme="vivo"] .wms-topbar {
-  background: #F8FAFC;
-  border-bottom: 1px solid #E2E8F0;
+  background: var(--theme-sidebar-bg);
+  border-bottom: 1px solid #CBD5E1;
   color: #0F172A;
   box-shadow: none;
 }
 
 [data-theme="vivo"] .mobile-bottom-nav {
-  background: #F8FAFC;
-  border-top: 1px solid #E2E8F0;
+  background: var(--theme-sidebar-bg);
+  border-top: 1px solid #CBD5E1;
   box-shadow: none;
 }
 
@@ -374,7 +374,7 @@
 [data-theme="vivo"] .shipping-map-card,
 [data-theme="vivo"] .modal-dialog {
   background: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  border: 1px solid var(--border-color);
   border-radius: 8px;
   box-shadow: none;
 }
@@ -822,7 +822,7 @@
 html,
 body {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -939,7 +939,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: 28px 18px;
-  background: var(--bg-subtle, #F8FAFC);
+  background: var(--theme-sidebar-bg, #EEF7FF);
   background-image: none !important;
   color: var(--text-main, #0F172A);
   position: relative;
@@ -1000,7 +1000,7 @@ body {
 .login-form-card {
   width: 100%;
   background: var(--theme-card-bg, #FFFFFF);
-  border: 1px solid var(--border-color, #E2E8F0);
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   padding: 26px 28px 24px;
   box-shadow: none !important;
@@ -1225,7 +1225,7 @@ body {
   min-height: 100vh;
   width: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* SIDEBAR TRÁI */
@@ -2806,7 +2806,7 @@ body {
   .wms-app-layout {
     position: relative;
     width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* Biến Sidebar thành ngăn kéo trượt (Off-canvas Drawer) */
@@ -5669,7 +5669,7 @@ textarea,
   .wms-app-layout {
     position: relative;
     width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   .wms-sidebar {
     position: fixed;
@@ -7166,11 +7166,23 @@ textarea,
    Kế thừa ODOMS_UI_STANDARD.md (Phẳng 0px, điều khiển 34px, Sáng/Tối đồng nhất)
    ============================================================================ */
 
-/* Gia cố Topbar & vùng làm việc: phủ nền + viền đáy liền mạch 100% chiều rộng trên Sáng/Tối, chặn triệt để tràn ngang trang */
+/* Gia cố Topbar & vùng làm việc: dùng overflow-x: clip để KHÔNG chặn position: sticky của Sidebar */
 .wms-app-layout,
 .wms-main-workspace {
-  overflow-x: hidden;
   overflow-x: clip;
+}
+
+@media (min-width: 1025px) {
+  .wms-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 100vh;
+    align-self: flex-start;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
 }
 
 .wms-main-workspace {
@@ -7189,8 +7201,13 @@ textarea,
 }
 
 [data-theme="vivo"] .wms-topbar {
-  background: #F8FAFC !important;
-  border-bottom: 1px solid #E2E8F0 !important;
+  background: var(--theme-sidebar-bg) !important;
+  border-bottom: 1px solid #CBD5E1 !important;
+}
+
+[data-theme="vivo"] .mobile-bottom-nav {
+  background: var(--theme-sidebar-bg) !important;
+  border-top: 1px solid #CBD5E1 !important;
 }
 
 [data-theme="dark"] .wms-topbar {
@@ -10418,8 +10435,55 @@ textarea,
   overflow: hidden;
 }
 
-.settings-channel-row {
+.settings-group-box .settings-row.settings-channel-row {
   gap: 14px;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+  border-top: 1px solid var(--border-color) !important;
+}
+
+.settings-group-box .settings-row.settings-channel-row:first-child {
+  border-top: none !important;
+}
+
+.settings-group-box .settings-row.settings-channel-row:hover,
+[data-theme="vivo"] .settings-group-box .settings-row.settings-channel-row:hover {
+  background: #E6F0FF !important;
+  background-color: #E6F0FF !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+  border-color: var(--border-color) !important;
+  border-top-color: var(--border-color) !important;
+}
+
+.settings-group-box .settings-row.settings-channel-row:first-child:hover,
+[data-theme="vivo"] .settings-group-box .settings-row.settings-channel-row:first-child:hover {
+  border-top: none !important;
+}
+
+.settings-group-box .settings-row.settings-channel-row:hover::before,
+[data-theme="vivo"] .settings-group-box .settings-row.settings-channel-row:hover::before {
+  background: #1877FF !important;
+}
+
+[data-theme="dark"] .settings-group-box .settings-row.settings-channel-row:hover {
+  background: #1B273D !important;
+  background-color: #1B273D !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+  border-color: var(--border-color) !important;
+  border-top-color: var(--border-color) !important;
+}
+
+[data-theme="dark"] .settings-group-box .settings-row.settings-channel-row:first-child:hover {
+  border-top: none !important;
+}
+
+[data-theme="dark"] .settings-group-box .settings-row.settings-channel-row:hover::before {
+  background: #3B82F6 !important;
 }
 
 .settings-channel-row.channel-paused {
@@ -13275,7 +13339,7 @@ textarea,
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background: #f1f5f9 !important;
+  background: #ffffff !important;
 }
 
 [data-theme="dark"] .waybill-preview-box {
@@ -15452,7 +15516,7 @@ textarea,
   padding: 10px 14px;
   margin-bottom: 14px;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
 }
@@ -15553,7 +15617,7 @@ section.oms-view-section[data-views="dashboard"] #dashAdvancedFilterBar select,
   flex-direction: column;
   justify-content: flex-start;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
   background-image: none !important;
@@ -15678,7 +15742,7 @@ section.oms-view-section[data-views="dashboard"] #dashAdvancedFilterBar select,
 /* 3. Hàng 2 — Khối 3 cột (.dash-middle-3col-grid) phẳng 0px, SVG tương phản cao */
 .dash-panel-card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
 }
@@ -15894,7 +15958,7 @@ section.oms-view-section[data-views="dashboard"] #dashAdvancedFilterBar select,
 .dash-urgent-orders-card {
   padding: 0 !important;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
   overflow: hidden;
@@ -16622,7 +16686,7 @@ section.oms-view-section[data-views="revenue_analytics"] .rev-filter-bar {
   padding: 10px 14px;
   margin-bottom: 14px;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
 }
@@ -16752,7 +16816,7 @@ section.oms-view-section[data-views="revenue_analytics"] .rev-block1-header {
 /* 2. Khung thẻ cấp 1 phẳng 0px dùng chung cho 3 khối Doanh thu */
 section.oms-view-section[data-views="revenue_analytics"] .rev-panel-card {
   background: #ffffff !important;
-  border: 1px solid #e2e8f0 !important;
+  border: 1px solid var(--border-color) !important;
   border-radius: 0px !important;
   box-shadow: none !important;
   padding: 16px 20px !important;
@@ -16800,7 +16864,7 @@ section.oms-view-section[data-views="revenue_analytics"] .rev-channel-card {
   flex-direction: column;
   justify-content: flex-start;
   background: #ffffff !important;
-  border: 1px solid #e2e8f0 !important;
+  border: 1px solid var(--border-color) !important;
   border-radius: 0px !important;
   box-shadow: none !important;
   background-image: none !important;
@@ -18416,7 +18480,7 @@ section.oms-view-section[data-views="reports"] .rep-filter-bar {
   padding: 10px 14px;
   margin-bottom: 12px;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
 }
@@ -18555,7 +18619,7 @@ section.oms-view-section[data-views="reports"] .rep-ticker-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 0px !important;
   box-shadow: none !important;
   margin-bottom: 14px;
@@ -18682,7 +18746,7 @@ section.oms-view-section[data-views="reports"] .rep-panel-card {
   flex-direction: column;
   min-width: 0;
   background: #ffffff !important;
-  border: 1px solid #e2e8f0 !important;
+  border: 1px solid var(--border-color) !important;
   border-radius: 0px !important;
   box-shadow: none !important;
   padding: 0 !important;
