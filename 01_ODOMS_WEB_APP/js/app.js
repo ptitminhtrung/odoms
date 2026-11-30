@@ -388,6 +388,41 @@ const AppUI = {
       });
     }
 
+    // Tự động cập nhật ngay lập tức bản xem trước tem nhiệt A6 khi chỉnh bất kỳ ô nào trong biểu mẫu vận đơn (v42)
+    const wbChannelEl = document.getElementById("wbChannel");
+    if (wbChannelEl && !wbChannelEl._wbLivePreviewBound) {
+      wbChannelEl._wbLivePreviewBound = true;
+      wbChannelEl.addEventListener("change", () => {
+        this.syncWaybillCarrierForChannel(wbChannelEl.value);
+        this.generateWaybillAndQR(false);
+      });
+    }
+    const wbCarrierEl = document.getElementById("wbCarrier");
+    if (wbCarrierEl && !wbCarrierEl._wbLivePreviewBound) {
+      wbCarrierEl._wbLivePreviewBound = true;
+      wbCarrierEl.addEventListener("change", () => this.generateWaybillAndQR(false));
+    }
+    const wbInputIds = [
+      "wbOrderId",
+      "wbTrackingCode",
+      "wbCustomerName",
+      "wbCustomerPhone",
+      "wbAddress",
+      "wbSku",
+      "wbProductName",
+      "wbQuantity",
+      "wbBatchCode",
+      "wbTotalAmount"
+    ];
+    wbInputIds.forEach((fieldId) => {
+      const el = document.getElementById(fieldId);
+      if (el && !el._wbLivePreviewBound) {
+        el._wbLivePreviewBound = true;
+        el.addEventListener("input", () => this.generateWaybillAndQR(false));
+        el.addEventListener("change", () => this.generateWaybillAndQR(false));
+      }
+    });
+
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("click", (e) => {
         if (!this.waybillOrderPickerOpen) return;
@@ -5987,6 +6022,7 @@ handleResetPassword(username) {
 
   getShippingTierPlainLabel(tierCode) {
     const t = String(tierCode || "TIEU_CHUAN").trim().toUpperCase();
+    if (t === "TAI_QUAY") return "Bàn giao trực tiếp";
     if (t === "HOA_TOC") return "Hỏa tốc 2H";
     if (t === "NHANH") return "Giao nhanh 24H";
     return "Tiêu chuẩn";
@@ -6050,19 +6086,26 @@ handleResetPassword(username) {
       const createdTs = typeof this.parseVnDateTimeMs === "function" ? this.parseVnDateTimeMs(createdAt) || 0 : 0;
       const totalAmt = Number(s.totalCod !== undefined ? s.totalCod : s.totalAmount || 0) || 0;
       const recv = s.receiver || {};
+      const chKeyRaw = this.normalizeChannelKey(channel);
+      const isPosChannel = chKeyRaw === "POS" || /^POS\d/i.test(ordId) || /^VD-PO-/i.test(trk);
+      const chKeyNorm = isPosChannel ? "POS" : chKeyRaw;
+      const finalChName = isPosChannel ? "Cửa hàng POS" : chName;
+      const resolvedCarrierVal = isPosChannel
+        ? "Tại quầy"
+        : String(s.carrier || "").trim() ||
+          (matchedOrd ? this.resolveOrderCarrier(matchedOrd) : "Chưa gán ĐVVC");
+      const resolvedTierCode = isPosChannel
+        ? "TAI_QUAY"
+        : String(s.shippingTier || (chKeyNorm === "SHOPEE" ? "HOA_TOC" : "NHANH")).toUpperCase();
 
       byTracking.set(trk, {
         trackingCode: trk,
         orderId: ordId || "-",
-        channel,
-        channelName: chName,
-        carrier:
-          String(s.carrier || "").trim() ||
-          (matchedOrd ? this.resolveOrderCarrier(matchedOrd) : channel === "POS" ? "Tại quầy" : "Chưa gán ĐVVC"),
-        shippingTier: String(s.shippingTier || (channel === "SHOPEE" ? "HOA_TOC" : channel === "POS" ? "TIEU_CHUAN" : "NHANH")).toUpperCase(),
-        shippingTierText: this.getShippingTierPlainLabel(
-          s.shippingTier || (channel === "SHOPEE" ? "HOA_TOC" : channel === "POS" ? "TIEU_CHUAN" : "NHANH")
-        ),
+        channel: chKeyNorm,
+        channelName: finalChName,
+        carrier: resolvedCarrierVal,
+        shippingTier: resolvedTierCode,
+        shippingTierText: isPosChannel ? "Bàn giao trực tiếp" : this.getShippingTierPlainLabel(resolvedTierCode),
         customerName: String(recv.name || s.customerName || (matchedOrd && matchedOrd.customerName) || "Khách mua hàng").trim(),
         customerPhone: String(recv.phone || s.customerPhone || (matchedOrd && matchedOrd.customerPhone) || "").trim(),
         address: String(recv.address || s.address || (matchedOrd && matchedOrd.shippingAddress) || "").trim(),
@@ -6072,6 +6115,7 @@ handleResetPassword(username) {
         batchCode: batchVal,
         totalAmount: totalAmt,
         status: String(s.status || "PENDING_PICKUP").trim().toUpperCase(),
+        orderTime: (matchedOrd && matchedOrd.orderTime) || createdAt,
         createdAt,
         createdTs,
         _orderSeq: idx + 1000
@@ -6090,20 +6134,25 @@ handleResetPassword(username) {
       const ordId = String(w.orderId || "").trim();
       const matchedOrd = ordId ? orderById.get(ordId) : null;
       const existing = byTracking.get(trk);
-      const channel = String(w.channel || (existing && existing.channel) || (matchedOrd && matchedOrd.channel) || "SHOPEE")
+      const rawChannel = String(w.channel || (existing && existing.channel) || (matchedOrd && matchedOrd.channel) || "SHOPEE")
         .trim()
         .toUpperCase();
-      const chName = (channelsCfg[channel] && channelsCfg[channel].shortName) || channel;
-      const tierCode = (existing && existing.shippingTier) || (channel === "SHOPEE" ? "HOA_TOC" : channel === "POS" ? "TIEU_CHUAN" : "NHANH");
+      const chKeyRaw = this.normalizeChannelKey(rawChannel);
+      const isPosChannel = chKeyRaw === "POS" || /^POS\d/i.test(ordId) || /^VD-PO-/i.test(trk);
+      const chKeyNorm = isPosChannel ? "POS" : chKeyRaw;
+      const chName = isPosChannel ? "Cửa hàng POS" : (channelsCfg[chKeyNorm] && channelsCfg[chKeyNorm].shortName) || rawChannel;
+      const tierCode = isPosChannel
+        ? "TAI_QUAY"
+        : (existing && existing.shippingTier) || (chKeyNorm === "SHOPEE" ? "HOA_TOC" : "NHANH");
 
       byTracking.set(trk, {
         trackingCode: trk,
         orderId: ordId || (existing && existing.orderId) || "-",
-        channel,
+        channel: chKeyNorm,
         channelName: chName,
-        carrier: String(w.carrier || (existing && existing.carrier) || "SPX Express").trim(),
+        carrier: isPosChannel ? "Tại quầy" : String(w.carrier || (existing && existing.carrier) || "SPX Express").trim(),
         shippingTier: tierCode,
-        shippingTierText: this.getShippingTierPlainLabel(tierCode),
+        shippingTierText: isPosChannel ? "Bàn giao trực tiếp" : this.getShippingTierPlainLabel(tierCode),
         customerName: String(w.customerName || (existing && existing.customerName) || "Khách mua hàng").trim(),
         customerPhone: String(w.customerPhone || (existing && existing.customerPhone) || "").trim(),
         address: String(w.address || (existing && existing.address) || "").trim(),
@@ -6113,6 +6162,7 @@ handleResetPassword(username) {
         batchCode: String(w.batchCode || (existing && existing.batchCode) || "LO-2026-A1").trim(),
         totalAmount: Number(w.totalAmount !== undefined ? w.totalAmount : existing ? existing.totalAmount : 0) || 0,
         status: existing && existing.status ? existing.status : "ISSUED",
+        orderTime: w.orderTime || (existing && existing.orderTime) || (matchedOrd && matchedOrd.orderTime) || createdAt || "",
         createdAt: createdAt || (existing && existing.createdAt) || "",
         createdTs: createdTs !== null ? createdTs : existing ? existing.createdTs : 0,
         _orderSeq: idx
@@ -6909,12 +6959,13 @@ handleResetPassword(username) {
   },
 
   // Sinh hình ảnh vector mã QR chuẩn ISO/IEC 18004 kèm vùng yên tĩnh 4 mô-đun trắng
-  buildQrCodeSvgMarkup(payloadText, size = 124) {
+  buildQrCodeSvgMarkup(payloadText, size = 124, fillColor = "#000000") {
     const encoded = this.encodeQrMatrixIso18004(payloadText);
     const N = encoded.size;
     const mat = encoded.matrix;
     const quiet = 4;
     const viewSize = N + quiet * 2;
+    const ink = String(fillColor || "#000000");
 
     let rects = "";
     for (let r = 0; r < N; r++) {
@@ -6923,7 +6974,7 @@ handleResetPassword(username) {
         if (mat[r][c]) {
           const startC = c;
           while (c < N && mat[r][c]) c++;
-          rects += `<rect x="${startC + quiet}" y="${r + quiet}" width="${c - startC}" height="1" fill="#0A2947" />`;
+          rects += `<rect x="${startC + quiet}" y="${r + quiet}" width="${c - startC}" height="1" fill="${ink}" />`;
         } else {
           c++;
         }
@@ -6931,6 +6982,336 @@ handleResetPassword(username) {
     }
 
     return `<svg width="${size}" height="${size}" viewBox="0 0 ${viewSize} ${viewSize}" data-qr-version="${encoded.version}" data-qr-modules="${N}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><rect width="${viewSize}" height="${viewSize}" fill="#FFFFFF" />${rects}</svg>`;
+  },
+
+  // Bộ sinh Mã vạch 1D Code-128B SVG thuần JS chuẩn ISO/IEC 15417 (0 thư viện ngoài)
+  generateCode128Svg(value, heightPx = 38) {
+    const CODE128_PATTERNS = [
+      "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
+      "221312", "231212", "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132",
+      "221231", "213212", "223112", "312131", "311222", "321122", "321221", "312212", "322112", "322211",
+      "212123", "212321", "232121", "111323", "131123", "131321", "112313", "132113", "132311", "211313",
+      "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121", "313121", "211331",
+      "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+      "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214",
+      "112412", "122114", "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111",
+      "111242", "121142", "121241", "114212", "124112", "124211", "411212", "421112", "421211", "212141",
+      "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
+      "114131", "311141", "411131", "211412", "211214", "211232", "2331112"
+    ];
+
+    const normalized = String(value || "VD-ODOMS-0001")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .replace(/[^\x20-\x7e]/g, "-")
+      .trim() || "VD-ODOMS-0001";
+
+    const codes = [104]; // Start B
+    let checksum = 104;
+    for (let i = 0; i < normalized.length; i++) {
+      const c = Math.max(0, Math.min(94, normalized.charCodeAt(i) - 32));
+      codes.push(c);
+      checksum += c * (i + 1);
+    }
+    codes.push(checksum % 103);
+    codes.push(106); // Stop
+
+    const quiet = 10;
+    const h = Math.max(20, Number(heightPx) || 38);
+    let x = quiet;
+    let bars = "";
+    for (let i = 0; i < codes.length; i++) {
+      const pat = CODE128_PATTERNS[codes[i]] || CODE128_PATTERNS[0];
+      for (let j = 0; j < pat.length; j++) {
+        const w = Number(pat[j]);
+        if (j % 2 === 0) {
+          bars += `<rect x="${x}" y="0" width="${w}" height="${h}" fill="#000000" />`;
+        }
+        x += w;
+      }
+    }
+
+    const totalWidth = x + quiet;
+    const safeVal = this.escapeLogHtml(normalized);
+    return `<svg class="wb-a6-barcode-svg" width="100%" height="${h}" viewBox="0 0 ${totalWidth} ${h}" preserveAspectRatio="none" data-code128-value="${safeVal}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" role="img" aria-label="Mã vạch vận đơn ${safeVal}"><rect x="0" y="0" width="${totalWidth}" height="${h}" fill="#FFFFFF" />${bars}</svg>`;
+  },
+
+  normalizeChannelKey(channel) {
+    const raw = String(channel || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .trim()
+      .toUpperCase();
+    if (!raw) return "SHOPEE";
+    if (raw === "TT" || raw.includes("TIKTOK")) return "TIKTOK";
+    if (raw === "FB" || raw.includes("FACEBOOK")) return "FACEBOOK";
+    if (raw === "SP" || raw.includes("SHOPEE")) return "SHOPEE";
+    if (raw === "LZ" || raw.includes("LAZADA")) return "LAZADA";
+    if (raw === "POS" || raw.includes("TAI QUAY") || raw.includes("CUA HANG")) return "POS";
+    return raw;
+  },
+
+  resolveWaybillTemplateKey(channel) {
+    const chKey = this.normalizeChannelKey(channel);
+    if (chKey === "POS") return "pos_receipt";
+    return chKey === "TIKTOK" || chKey === "FACEBOOK" ? "tiktok_jt" : "spx";
+  },
+
+  getDefaultCarrierForChannel(channel) {
+    const chKey = this.normalizeChannelKey(channel);
+    const map = {
+      SHOPEE: "SPX Express",
+      TIKTOK: "J&T Express",
+      LAZADA: "Giao Hàng Nhanh (GHN)",
+      FACEBOOK: "Giao Hàng Tiết Kiệm (GHTK)",
+      POS: "Tại quầy"
+    };
+    return map[chKey] || "SPX Express";
+  },
+
+  syncWaybillCarrierForChannel(channel) {
+    const defaultCarrier = this.getDefaultCarrierForChannel(channel);
+    if (typeof this.setWaybillCarrierSelectValue === "function") {
+      this.setWaybillCarrierSelectValue(defaultCarrier);
+    } else {
+      const carrierEl = document.getElementById("wbCarrier");
+      if (carrierEl) carrierEl.value = defaultCarrier;
+    }
+    return defaultCarrier;
+  },
+
+  resolveWaybillChannelDisplay(channel) {
+    const chKey = this.normalizeChannelKey(channel);
+    const map = {
+      SHOPEE: "Shopee",
+      TIKTOK: "TikTok Shop",
+      LAZADA: "Lazada",
+      FACEBOOK: "Facebook",
+      POS: "Cửa hàng POS"
+    };
+    if (map[chKey]) return map[chKey];
+    const cfg = window.CHANNELS_CONFIG || {};
+    return (cfg[chKey] && cfg[chKey].shortName) || String(channel || "Shopee").trim() || "Shopee";
+  },
+
+  resolveWaybillCarrierShort(carrier) {
+    const raw = String(carrier || "").trim();
+    if (!raw) return "SPX Express";
+    const upper = raw.toUpperCase();
+    if (upper.includes("SPX")) return "SPX Express";
+    if (upper.includes("J&T")) return "J&T Express";
+    if (upper.includes("GHTK") || upper.includes("TIẾT KIỆM")) return "GHTK";
+    if (upper.includes("GHN") || upper.includes("GIAO HÀNG NHANH")) return "GHN";
+    if (upper.includes("VIETTEL")) return "Viettel Post";
+    if (upper.includes("TẠI QUẦY")) return "Tại quầy";
+    return raw.replace(/\s*\(Nhanh\)\s*/i, "").trim() || raw;
+  },
+
+  formatWaybillDateParts(rawTs) {
+    const pad = (n) => String(n).padStart(2, "0");
+    let dt = null;
+    if (rawTs instanceof Date && !isNaN(rawTs.getTime())) {
+      dt = rawTs;
+    } else if (rawTs) {
+      const str = String(rawTs).trim();
+      const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+      const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+      if (dmy) {
+        dt = new Date(
+          Number(dmy[3]),
+          Number(dmy[2]) - 1,
+          Number(dmy[1]),
+          Number(dmy[4] || 0),
+          Number(dmy[5] || 0),
+          Number(dmy[6] || 0)
+        );
+      } else if (ymd) {
+        dt = new Date(
+          Number(ymd[1]),
+          Number(ymd[2]) - 1,
+          Number(ymd[3]),
+          Number(ymd[4] || 0),
+          Number(ymd[5] || 0),
+          Number(ymd[6] || 0)
+        );
+      } else {
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) dt = parsed;
+      }
+    }
+    if (!dt || isNaN(dt.getTime())) dt = new Date();
+    const dateDash = `${pad(dt.getDate())}-${pad(dt.getMonth() + 1)}-${dt.getFullYear()}`;
+    const timeHm = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    return { dateDash, timeHm, compact: `${dateDash} ${timeHm}` };
+  },
+
+  resolveWaybillRoutingMeta(data) {
+    const chKey = this.normalizeChannelKey(data && data.channel);
+    const carrierRaw = String((data && data.carrier) || "").trim();
+    const carrierShort = this.resolveWaybillCarrierShort(carrierRaw);
+    const carrierUpper = carrierRaw
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toUpperCase();
+
+    const tierRaw = String((data && data.shippingTier) || "").trim().toUpperCase();
+    let serviceCode = "NH";
+    let tierLabel = "Giao nhanh 24H";
+    if (tierRaw === "HOA_TOC" || carrierUpper.includes("HOA TOC")) {
+      serviceCode = "HT";
+      tierLabel = "Hỏa tốc 2H";
+    } else if (
+      tierRaw === "TIEU_CHUAN" ||
+      carrierUpper.includes("TIEU CHUAN") ||
+      carrierUpper.includes("TAI QUAY") ||
+      chKey === "POS"
+    ) {
+      serviceCode = "TC";
+      tierLabel = "Tiêu chuẩn";
+    } else if (tierRaw === "NHANH") {
+      serviceCode = "NH";
+      tierLabel = "Giao nhanh 24H";
+    } else if (chKey === "SHOPEE" && carrierUpper.includes("SPX")) {
+      serviceCode = "HT";
+      tierLabel = "Hỏa tốc 2H";
+    }
+
+    const addrNorm = String((data && data.address) || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toUpperCase();
+
+    let provCode = "HCM";
+    let zoneBase = 70;
+    let jtPrefix = "S";
+    if (addrNorm.includes("HA NOI") || /\bHN\b/.test(addrNorm)) {
+      provCode = "HN";
+      zoneBase = 10;
+      jtPrefix = "N";
+    } else if (addrNorm.includes("DA NANG") || /\bDN\b/.test(addrNorm)) {
+      provCode = "DN";
+      zoneBase = 55;
+      jtPrefix = "M";
+    } else if (addrNorm.includes("CAN THO")) {
+      provCode = "CT";
+      zoneBase = 90;
+      jtPrefix = "W";
+    } else if (addrNorm.includes("HAI PHONG")) {
+      provCode = "HP";
+      zoneBase = 18;
+      jtPrefix = "N";
+    } else if (addrNorm.includes("BINH DUONG")) {
+      provCode = "BD";
+      zoneBase = 82;
+      jtPrefix = "S";
+    } else if (addrNorm.includes("DONG NAI") || addrNorm.includes("BIEN HOA")) {
+      provCode = "DNA";
+      zoneBase = 81;
+      jtPrefix = "S";
+    }
+
+    let distCode = "Q1";
+    let distNum = "01";
+    let wardCode = "SG";
+
+    const qNumMatch = addrNorm.match(/(?:QUAN|Q\.?)\s*(\d{1,2})\b/);
+    if (qNumMatch) {
+      const qn = Number(qNumMatch[1]);
+      distCode = `Q${qn}`;
+      distNum = String(qn).padStart(2, "0");
+      wardCode = qn === 6 ? "BP" : qn === 1 ? "SG" : `P${distNum}`;
+    } else if (addrNorm.includes("BINH PHU") || addrNorm.includes("AN DUONG VUONG")) {
+      distCode = "Q6";
+      distNum = "06";
+      wardCode = "BP";
+    } else if (addrNorm.includes("SAI GON") || addrNorm.includes("BEN NGHE") || addrNorm.includes("NGUYEN HUE")) {
+      distCode = "Q1";
+      distNum = "01";
+      wardCode = "SG";
+    } else if (addrNorm.includes("GO VAP")) {
+      distCode = "GV";
+      distNum = "12";
+      wardCode = "GV";
+    } else if (addrNorm.includes("THU DUC") || addrNorm.includes("THAO DIEN")) {
+      distCode = "TD";
+      distNum = "14";
+      wardCode = "TD";
+    } else if (addrNorm.includes("BINH THANH")) {
+      distCode = "BT";
+      distNum = "11";
+      wardCode = "BT";
+    } else if (addrNorm.includes("TAN BINH")) {
+      distCode = "TB";
+      distNum = "13";
+      wardCode = "TB";
+    } else if (addrNorm.includes("TAN PHU")) {
+      distCode = "TP";
+      distNum = "15";
+      wardCode = "TP";
+    } else if (addrNorm.includes("PHU NHUAN")) {
+      distCode = "PN";
+      distNum = "16";
+      wardCode = "PN";
+    } else if (addrNorm.includes("HOAN KIEM")) {
+      distCode = "HK";
+      distNum = "01";
+      wardCode = "HK";
+    } else if (addrNorm.includes("BA DINH")) {
+      distCode = "BD";
+      distNum = "02";
+      wardCode = "BD";
+    } else if (addrNorm.includes("CAU GIAY")) {
+      distCode = "CG";
+      distNum = "03";
+      wardCode = "CG";
+    } else if (addrNorm.includes("DONG DA")) {
+      distCode = "DD";
+      distNum = "04";
+      wardCode = "DD";
+    } else if (addrNorm.includes("HAI CHAU")) {
+      distCode = "HC";
+      distNum = "01";
+      wardCode = "HC";
+    } else if (addrNorm.includes("SON TRA")) {
+      distCode = "ST";
+      distNum = "02";
+      wardCode = "ST";
+    } else if (provCode !== "HCM") {
+      distCode = provCode.slice(0, 2);
+      distNum = "01";
+      wardCode = provCode.slice(0, 2);
+    }
+
+    const seedStr = String((data && (data.trackingCode || data.orderId)) || "ODOMS");
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i++) {
+      hash = (hash * 31 + seedStr.charCodeAt(i)) % 9973;
+    }
+
+    const lane2 = String(1 + (hash % 9)).padStart(2, "0");
+    const gateLetter = String.fromCharCode(65 + (hash % 4)); // A..D
+    const jtZoneCode = String(zoneBase * 10 + (Number(distNum) % 10 || 1)).padStart(3, "0");
+    const jtStationCode = String(1 + (hash % 98)).padStart(3, "0");
+
+    return {
+      serviceCode,
+      tierLabel,
+      carrierShort,
+      spxRouteMain: `${provCode}-${distCode}-${distNum}-${wardCode}`,
+      spxStationCode: `KHO_Q6_${lane2}${gateLetter}`,
+      spxPostOfficeCode: `${wardCode}-Q6-${lane2}`,
+      jtZoneCode,
+      jtRouteCode: `${jtPrefix}${distNum}-${wardCode}${lane2}`,
+      jtStationCode
+    };
   },
 
   getWaybillFormValues() {
@@ -6943,15 +7324,26 @@ handleResetPassword(username) {
     };
 
     const orderId = val("wbOrderId", "SP261122001");
+    const trackingCode = val(
+      "wbTrackingCode",
+      `VD-ODOMS-${String(new Date().getFullYear()).slice(-2)}${String(new Date().getMonth() + 1).padStart(2, "0")}${String(new Date().getDate()).padStart(2, "0")}-8801`
+    );
     const matchedOrd = window.omsEngine?.orders?.find((o) => o.orderId === orderId);
+    const matchedShip = window.omsEngine?.shipments?.find(
+      (s) => s && (s.trackingCode === trackingCode || (orderId && s.orderId === orderId))
+    );
+    const channel = val("wbChannel", "SHOPEE");
+    const chKey = this.normalizeChannelKey(channel);
+    const isPos = chKey === "POS";
     const totalAmount = num("wbTotalAmount", 0);
-    const paymentMethod = matchedOrd?.paymentMethod || (totalAmount > 0 ? "COD (Thanh toán khi nhận hàng)" : "Ví ShopeePay");
+    const paymentMethod = matchedOrd?.paymentMethod || (isPos ? "Thanh toán tại quầy" : totalAmount > 0 ? "COD (Thanh toán khi nhận hàng)" : "Ví ShopeePay");
 
     return {
       orderId,
-      channel: val("wbChannel", "SHOPEE"),
-      trackingCode: val("wbTrackingCode", `VD-ODOMS-${String(new Date().getFullYear()).slice(-2)}${String(new Date().getMonth() + 1).padStart(2, "0")}${String(new Date().getDate()).padStart(2, "0")}-8801`),
-      carrier: val("wbCarrier", "SPX Express"),
+      channel: chKey,
+      trackingCode,
+      carrier: isPos ? "Tại quầy" : val("wbCarrier", this.getDefaultCarrierForChannel(chKey)),
+      shippingTier: isPos ? "TAI_QUAY" : String((matchedShip && matchedShip.shippingTier) || "").trim().toUpperCase(),
       customerName: val("wbCustomerName", "Nguyễn Văn An"),
       customerPhone: val("wbCustomerPhone", "0901234567"),
       address: val("wbAddress", "123 Nguyễn Huệ, Phường Sài Gòn, TP.HCM"),
@@ -6960,101 +7352,407 @@ handleResetPassword(username) {
       quantity: num("wbQuantity", 4),
       batchCode: val("wbBatchCode", "LO-2026-A1"),
       totalAmount,
-      paymentMethod
+      paymentMethod,
+      orderTime: (matchedOrd && matchedOrd.orderTime) || ""
     };
   },
 
+  buildWaybillSpxTemplateHtml(ctx) {
+    return `
+      <div class="wb-a6-sheet wb-a6-tpl-spx" data-label-template="spx" data-channel="${ctx.chKey}">
+        <div class="wb-spx-tier-1">
+          <div class="wb-spx-brand-col">
+            <div class="wb-spx-brand-row">
+              <div class="wb-a6-od-logo wb-a6-inverted">OD</div>
+              <span class="wb-spx-channel-name">${ctx.safeChannel}</span>
+            </div>
+            <div class="wb-spx-carrier-row">
+              <span class="wb-spx-carrier-name">${ctx.safeCarrierShort}</span>
+              <span class="wb-spx-svc-box">${ctx.routing.serviceCode}</span>
+            </div>
+          </div>
+          <div class="wb-spx-barcode-col">
+            <div class="wb-spx-barcode-wrap">${ctx.barcodeSvgSpx}</div>
+            <div class="wb-spx-id-line">Mã vận đơn: <strong class="wb-a6-mono">${ctx.safeTracking}</strong></div>
+            <div class="wb-spx-id-line">Mã đơn hàng: <strong class="wb-a6-mono">${ctx.safeOrderId}</strong></div>
+          </div>
+        </div>
+
+        <div class="wb-spx-tier-2">
+          <div class="wb-spx-addr-col is-from">
+            <div class="wb-spx-addr-head">Từ:</div>
+            <div class="wb-spx-addr-name">ODOMS — Kho Phường Bình Phú</div>
+            <div class="wb-spx-addr-line">186 An Dương Vương, Phường Bình Phú, TP.HCM</div>
+            <div class="wb-spx-addr-line">SĐT: <strong>028.7777.6868</strong></div>
+            <div class="wb-spx-addr-line">Mã kho: <strong>KHO-Q6</strong></div>
+          </div>
+          <div class="wb-spx-addr-col is-to">
+            <div class="wb-spx-addr-head">Đến:</div>
+            <div class="wb-spx-addr-name">${ctx.safeCustomer}</div>
+            <div class="wb-spx-addr-line">SĐT: <strong>${ctx.safePhone}</strong></div>
+            <div class="wb-spx-addr-line">${ctx.safeAddress}</div>
+          </div>
+        </div>
+
+        <div class="wb-spx-tier-3">
+          <div class="wb-spx-route-main">${ctx.safeSpxRouteMain}</div>
+          <div class="wb-spx-route-station">${ctx.safeSpxStation}</div>
+        </div>
+
+        <div class="wb-spx-tier-4">
+          <div class="wb-spx-goods-col">
+            <div>
+              <div class="wb-spx-goods-title">Nội dung hàng (Tổng SL sản phẩm: ${ctx.qty})</div>
+              <div class="wb-spx-goods-item">1. ${ctx.safeProduct} (${ctx.safeSku}) — SL: <strong>${ctx.qty}</strong></div>
+              <div class="wb-spx-goods-batch">Mã lô xuất: <strong class="wb-a6-mono">${ctx.safeBatch}</strong></div>
+            </div>
+            <div class="wb-spx-goods-note">Người gửi cam kết hàng hóa đúng mô tả và chứng từ đi kèm.</div>
+          </div>
+          <div class="wb-spx-qr-col">
+            <div class="wb-spx-qr-top">
+              <div class="wb-a6-qr-wrap wb-spx-qr-wrap">${ctx.qrSvgSpx}</div>
+              <div class="wb-spx-post-code wb-a6-mono">${ctx.safeSpxPostCode}</div>
+            </div>
+            <div class="wb-spx-order-date-box">
+              <div class="wb-spx-order-date-label">Ngày đặt hàng:</div>
+              <div class="wb-spx-order-date-val">${ctx.orderDateParts.dateDash}</div>
+              <div class="wb-spx-order-time-val">${ctx.orderDateParts.timeHm}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-spx-tier-5">
+          <div class="wb-spx-pay-col">
+            <div>
+              <div class="wb-spx-pay-label">Tiền thu người nhận:</div>
+              <div class="wb-spx-pay-amount">${ctx.codDisplay}</div>
+            </div>
+            <div class="wb-spx-pay-guide">Chỉ dẫn giao hàng: <strong>Cho phép đồng kiểm</strong></div>
+            <div class="wb-spx-pay-hotline">Hỗ trợ kho: 028.7777.6868</div>
+          </div>
+          <div class="wb-spx-sign-col">
+            <div class="wb-spx-sign-carrier">ĐVVC: ${ctx.safeCarrierShort} · ${ctx.safeTierLabel}</div>
+            <div class="wb-spx-sign-box">
+              <div class="wb-spx-sign-title">Chữ ký người nhận</div>
+              <div class="wb-spx-sign-note">Xác nhận hàng nguyên vẹn, không móp/méo, bể/vỡ</div>
+            </div>
+            <div class="wb-spx-return-note">Chuyển hoàn sau 3 lần phát</div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  buildWaybillTiktokJtTemplateHtml(ctx) {
+    const addrParts = String(ctx.rawAddress || "")
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const addrLinesHtml =
+      addrParts.length > 1
+        ? addrParts
+            .map((seg, idx) => `<span class="wb-tt-addr-seg">${this.escapeLogHtml(seg)}${idx < addrParts.length - 1 ? "," : ""}</span>`)
+            .join("")
+        : `<span class="wb-tt-addr-seg">${ctx.safeAddress}</span>`;
+
+    const isCollect = ctx.codVal > 0;
+    const codBoxHtml = isCollect
+      ? `<div class="wb-tt-cod-box is-collect wb-a6-inverted">
+           <div class="wb-tt-cod-label">Tiền thu người nhận</div>
+           <div class="wb-tt-cod-val">${ctx.codDisplay}</div>
+         </div>`
+      : `<div class="wb-tt-cod-box is-prepaid">
+           <div class="wb-tt-cod-label">Tiền thu người nhận</div>
+           <div class="wb-tt-cod-val">0 VND · Đã thanh toán</div>
+         </div>`;
+
+    return `
+      <div class="wb-a6-sheet wb-a6-tpl-tiktok" data-label-template="tiktok_jt" data-channel="${ctx.chKey}">
+        <div class="wb-tt-tier-1">
+          <div class="wb-tt-brand-left">
+            <div class="wb-a6-od-logo wb-a6-inverted">OD</div>
+            <span class="wb-tt-channel-name">${ctx.safeChannel}</span>
+          </div>
+          <div class="wb-tt-brand-center">${ctx.safeCarrierShort}</div>
+          <div class="wb-tt-svc-box wb-a6-inverted">${ctx.routing.serviceCode}</div>
+        </div>
+
+        <div class="wb-tt-tier-2">
+          <div class="wb-tt-barcode-wrap">${ctx.barcodeSvgTt}</div>
+          <div class="wb-tt-tracking-big wb-a6-mono">${ctx.safeTracking}</div>
+        </div>
+
+        <div class="wb-tt-tier-3">
+          <div class="wb-tt-sender-left">Người gửi: <strong>ODOMS — Kho Phường Bình Phú</strong> (028.7777.6868)</div>
+          <div class="wb-tt-sender-right">Mã kho: KHO-Q6</div>
+        </div>
+
+        <div class="wb-tt-tier-4">
+          <div class="wb-tt-recv-col">
+            <div class="wb-tt-recv-head">
+              <div class="wb-tt-recv-name-wrap">
+                <span>Người nhận:</span>
+                <span class="wb-tt-recv-name">${ctx.safeCustomer}</span>
+              </div>
+              <span class="wb-tt-recv-phone">${ctx.safePhone}</span>
+            </div>
+            <div class="wb-tt-recv-addr">${addrLinesHtml}</div>
+          </div>
+          <div class="wb-tt-route-col">
+            <div class="wb-tt-route-1">${ctx.safeJtZone}</div>
+            <div class="wb-tt-route-2">${ctx.safeJtRoute}</div>
+            <div class="wb-tt-route-3">${ctx.safeJtStation}</div>
+            <div class="wb-tt-qr-cell">
+              <div class="wb-a6-qr-wrap wb-tt-qr-wrap">${ctx.qrSvgTt}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-tt-tier-5">
+          <div class="wb-tt-pay-col">
+            ${codBoxHtml}
+            <div class="wb-tt-inspect-note">Cho phép đồng kiểm</div>
+          </div>
+          <div class="wb-tt-meta-col">
+            <div class="wb-tt-meta-row">
+              <span class="wb-tt-meta-key">Mã đơn hàng:</span>
+              <strong class="wb-tt-meta-val wb-a6-mono">${ctx.safeOrderId}</strong>
+            </div>
+            <div class="wb-tt-meta-row">
+              <span class="wb-tt-meta-key">Mã lô xuất:</span>
+              <strong class="wb-tt-meta-val wb-a6-mono">${ctx.safeBatch}</strong>
+            </div>
+            <div class="wb-tt-meta-row">
+              <span class="wb-tt-meta-key">Thời gian tạo:</span>
+              <strong class="wb-tt-meta-val">${ctx.createdDateParts.compact}</strong>
+            </div>
+            <div class="wb-tt-meta-row">
+              <span class="wb-tt-meta-key">Hình thức giao:</span>
+              <strong class="wb-tt-meta-val">${ctx.safeTierLabel}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-tt-tier-6">
+          <table class="wb-tt-prod-table">
+            <thead>
+              <tr>
+                <th class="wb-tt-col-name">Tên sản phẩm</th>
+                <th class="wb-tt-col-sku">Mã sản phẩm</th>
+                <th class="wb-tt-col-batch">Mã lô</th>
+                <th class="wb-tt-col-qty">SL</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="wb-tt-col-name">${ctx.safeProduct}</td>
+                <td class="wb-tt-col-sku wb-a6-mono">${ctx.safeSku}</td>
+                <td class="wb-tt-col-batch wb-a6-mono">${ctx.safeBatch}</td>
+                <td class="wb-tt-col-qty"><strong>${ctx.qty}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="wb-tt-summary-row">
+            <span>Chữ ký người nhận: ........................</span>
+            <strong>Tổng SL: ${ctx.qty}</strong>
+          </div>
+          <div class="wb-tt-footer-row">
+            <span>ODOMS · ${ctx.safeChannel}</span>
+            <span>Mã đơn hàng: ${ctx.safeOrderId}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  resolvePosOrderTotalValue(data, quantity, codVal) {
+    const qty = Math.max(1, Number(quantity) || 1);
+    const explicit = Number(data && data.orderTotalValue);
+    if (!isNaN(explicit) && explicit > 0) return Math.round(explicit);
+
+    const ordId = String((data && data.orderId) || "").trim();
+    const skuVal = String((data && data.sku) || "").trim();
+    const orders = window.omsEngine && Array.isArray(window.omsEngine.orders) ? window.omsEngine.orders : [];
+    const matchedOrd = ordId ? orders.find((o) => o && String(o.orderId || "").trim() === ordId) : null;
+    if (matchedOrd && Number(matchedOrd.unitPrice) > 0 && (!skuVal || String(matchedOrd.sku || "").trim() === skuVal)) {
+      return Math.round(Number(matchedOrd.unitPrice) * qty);
+    }
+
+    const inv = window.omsEngine && Array.isArray(window.omsEngine.inventory) ? window.omsEngine.inventory : [];
+    const invItem = skuVal ? inv.find((i) => i && String(i.sku || "").trim() === skuVal) : null;
+    if (invItem && Number(invItem.price) > 0) {
+      return Math.round(Number(invItem.price) * qty);
+    }
+
+    if (matchedOrd && Number(matchedOrd.unitPrice) > 0) {
+      return Math.round(Number(matchedOrd.unitPrice) * qty);
+    }
+
+    return Math.max(0, Math.round(Number(codVal) || 0));
+  },
+
+  buildWaybillPosReceiptTemplateHtml(ctx) {
+    const isDue = ctx.codVal > 0;
+    const payStatusBoxHtml = isDue
+      ? `<div class="wb-pos-status-box is-due wb-a6-inverted">CẦN THU TẠI QUẦY: ${ctx.codDisplay}</div>`
+      : `<div class="wb-pos-status-box is-paid">ĐÃ THANH TOÁN TẠI QUẦY</div>`;
+
+    return `
+      <div class="wb-a6-sheet wb-a6-tpl-pos" data-label-template="pos_receipt" data-channel="POS">
+        <div class="wb-pos-tier-1">
+          <div class="wb-pos-brand-head">
+            <div class="wb-a6-od-logo wb-a6-inverted">OD</div>
+            <div class="wb-pos-store-meta">
+              <div class="wb-pos-store-name">ODOMS — CỬA HÀNG PHƯỜNG BÌNH PHÚ</div>
+              <div class="wb-pos-store-sub">186 An Dương Vương, Phường Bình Phú, TP.HCM</div>
+              <div class="wb-pos-store-sub">Điện thoại: <strong>028.7777.6868</strong></div>
+            </div>
+          </div>
+          <div class="wb-pos-title-bar">HÓA ĐƠN BÁN LẺ TẠI QUẦY</div>
+        </div>
+
+        <div class="wb-pos-tier-2">
+          <div class="wb-pos-meta-grid">
+            <div class="wb-pos-meta-cell">
+              <span class="wb-pos-meta-label">Mã đơn hàng:</span>
+              <span class="wb-pos-meta-val wb-a6-mono">${ctx.safeOrderId}</span>
+            </div>
+            <div class="wb-pos-meta-cell">
+              <span class="wb-pos-meta-label">Mã phiếu xuất:</span>
+              <span class="wb-pos-meta-val wb-a6-mono">${ctx.safeTracking}</span>
+            </div>
+            <div class="wb-pos-meta-cell">
+              <span class="wb-pos-meta-label">Thời gian:</span>
+              <span class="wb-pos-meta-val">${ctx.createdDateParts.compact}</span>
+            </div>
+            <div class="wb-pos-meta-cell">
+              <span class="wb-pos-meta-label">Hình thức:</span>
+              <span class="wb-pos-meta-val">Mua &amp; nhận trực tiếp tại quầy</span>
+            </div>
+          </div>
+          <div class="wb-pos-customer-row">
+            Khách hàng: <strong>${ctx.safeCustomer}</strong> — <strong class="wb-a6-mono">${ctx.safePhone}</strong>
+          </div>
+        </div>
+
+        <div class="wb-pos-tier-3">
+          <table class="wb-pos-prod-table">
+            <thead>
+              <tr>
+                <th class="wb-pos-col-name">Tên sản phẩm</th>
+                <th class="wb-pos-col-sku">Mã sản phẩm</th>
+                <th class="wb-pos-col-batch">Mã lô</th>
+                <th class="wb-pos-col-qty">SL</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="wb-pos-col-name">${ctx.safeProduct}</td>
+                <td class="wb-pos-col-sku wb-a6-mono">${ctx.safeSku}</td>
+                <td class="wb-pos-col-batch wb-a6-mono">${ctx.safeBatch}</td>
+                <td class="wb-pos-col-qty"><strong>${ctx.qty}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="wb-pos-qty-total">Tổng số lượng: ${ctx.qty} sản phẩm</div>
+        </div>
+
+        <div class="wb-pos-tier-4">
+          <div class="wb-pos-amount-row">
+            <span class="wb-pos-amount-label">Tổng giá trị đơn hàng:</span>
+            <span class="wb-pos-amount-val">${ctx.posOrderTotalDisplay}</span>
+          </div>
+          <div class="wb-pos-pay-status-wrap">
+            <span class="wb-pos-pay-status-label">Trạng thái thanh toán:</span>
+            ${payStatusBoxHtml}
+          </div>
+        </div>
+
+        <div class="wb-pos-tier-5">
+          <div class="wb-a6-qr-wrap wb-pos-qr-wrap">${ctx.qrSvgPos}</div>
+          <div class="wb-pos-qr-hint">Quét mã QR để tra cứu đơn hàng &amp; hỗ trợ đổi trả trong 7 ngày</div>
+          <div class="wb-pos-thanks-bar">Cảm ơn Quý khách đã mua sắm tại ODOMS!</div>
+        </div>
+      </div>
+    `;
+  },
+
   buildWaybillTicketInnerHtml(data, createdAtStr) {
+    const safeData = data || {};
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const tsText =
       createdAtStr ||
-      data.createdAt ||
+      safeData.createdAt ||
       `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
-    const qrPayload = `ODOMS|WB:${data.trackingCode}|ORD:${data.orderId}|CH:${data.channel}|SKU:${data.sku}|QTY:${data.quantity}|COD:${data.totalAmount}|LO:${data.batchCode}`;
-    const qrSvg = this.buildQrCodeSvgMarkup(qrPayload, 124);
+    const chKey = this.normalizeChannelKey(safeData.channel);
+    const templateKey = this.resolveWaybillTemplateKey(chKey);
+    const trackingCode = String(safeData.trackingCode || "VD-ODOMS-0001").trim();
+    const orderId = String(safeData.orderId || "-").trim();
+    const sku = String(safeData.sku || "SP-AO-POLO-01").trim();
+    const quantity = Math.max(1, Number(safeData.quantity) || 1);
+    const codVal = Math.max(0, Math.round(Number(safeData.totalAmount) || 0));
+    const batchCode = String(safeData.batchCode || "LO-2026-A1").trim();
 
-    const channelsCfg = window.CHANNELS_CONFIG || {};
-    const channelDisplay = (channelsCfg[data.channel] && channelsCfg[data.channel].shortName) || data.channel;
-    const safeTracking = this.escapeLogHtml(data.trackingCode);
-    const safeOrderId = this.escapeLogHtml(data.orderId);
-    const safeChannel = this.escapeLogHtml(channelDisplay);
-    const safeCarrier = this.escapeLogHtml(data.carrier);
-    const safeCustomer = this.escapeLogHtml(data.customerName);
-    const safePhone = this.escapeLogHtml(data.customerPhone);
-    const safeAddress = this.escapeLogHtml(data.address);
-    const safeSku = this.escapeLogHtml(data.sku);
-    const safeProduct = this.escapeLogHtml(data.productName);
-    const safeBatch = this.escapeLogHtml(data.batchCode);
-    const safeCreatedAt = this.escapeLogHtml(tsText);
+    // Bảo toàn tuyệt đối định dạng chuỗi QR ODOMS|WB:...|ORD:... để máy quét QR giải mã khớp 100%
+    const qrPayload = `ODOMS|WB:${trackingCode}|ORD:${orderId}|CH:${chKey}|SKU:${sku}|QTY:${quantity}|COD:${codVal}|LO:${batchCode}`;
+    const qrSvgSpx = this.buildQrCodeSvgMarkup(qrPayload, 96, "#000000");
+    const qrSvgTt = this.buildQrCodeSvgMarkup(qrPayload, 88, "#000000");
+    const qrSvgPos = this.buildQrCodeSvgMarkup(qrPayload, 92, "#000000");
+    const barcodeSvgSpx = this.generateCode128Svg(trackingCode, 34);
+    const barcodeSvgTt = this.generateCode128Svg(trackingCode, 38);
 
-    const html = `
-      <div class="wb-ticket-header">
-        <div class="wb-brand-box">
-          <div class="wb-brand-logo">OD</div>
-          <div>
-            <div class="wb-title-main wb-ticket-title-main">ODOMS — PHIẾU GIAO HÀNG &amp; MÃ VẬN ĐƠN</div>
-            <div class="wb-sub-text wb-ticket-sub-line">Hệ thống quản lý đơn hàng đa kênh thông minh · Kho Phường Bình Phú</div>
-          </div>
-        </div>
-        <div style="text-align:right;">
-          <span class="wb-ticket-channel-tag">${safeChannel}</span>
-          <div class="wb-sub-text wb-ticket-carrier-line">ĐVVC: ${safeCarrier}</div>
-        </div>
-      </div>
+    const routing = this.resolveWaybillRoutingMeta({ ...safeData, channel: chKey, trackingCode, orderId });
+    const channelDisplay = this.resolveWaybillChannelDisplay(chKey);
+    const orderDateParts = this.formatWaybillDateParts(safeData.orderTime || tsText);
+    const createdDateParts = this.formatWaybillDateParts(tsText);
+    const posOrderTotal = this.resolvePosOrderTotalValue({ ...safeData, orderId, sku }, quantity, codVal);
 
-      <div class="wb-qr-and-code-row">
-        <div class="wb-qr-box">
-          <div class="wb-qr-svg-wrap">${qrSvg}</div>
-          <span class="wb-qr-caption">QUÉT MÃ QR ĐỐI SOÁT</span>
-        </div>
-        <div style="min-width:0;">
-          <div class="wb-sub-text wb-code-label">Mã vận đơn</div>
-          <div class="wb-code-display">${safeTracking}</div>
-          <div class="wb-meta-grid">
-            <div class="wb-meta-cell">Đơn gốc: <strong class="wb-strong-val">${safeOrderId}</strong></div>
-            <div class="wb-meta-cell">Lô xuất: <strong class="wb-strong-val">${safeBatch}</strong></div>
-            <div class="wb-meta-cell">Ngày tạo: <strong class="wb-strong-val">${safeCreatedAt}</strong></div>
-            <div class="wb-meta-cell">
-              <div class="wb-cod-pill ${Number(data.totalAmount) > 0 ? "is-cod" : "is-paid"}">${
-                Number(data.totalAmount) > 0
-                  ? `${Number(data.totalAmount).toLocaleString("vi-VN")} VND`
-                  : "0 VND"
-              }</div>
-            </div>
-          </div>
-        </div>
-      </div>
+    const ctx = {
+      chKey,
+      templateKey,
+      qty: quantity,
+      codVal,
+      codDisplay: codVal > 0 ? `${codVal.toLocaleString("vi-VN")} VND` : "0 VND",
+      posOrderTotal,
+      posOrderTotalDisplay: `${posOrderTotal.toLocaleString("vi-VN")} VND`,
+      routing,
+      orderDateParts,
+      createdDateParts,
+      qrSvgSpx,
+      qrSvgTt,
+      qrSvgPos,
+      barcodeSvgSpx,
+      barcodeSvgTt,
+      rawAddress: String(safeData.address || "").trim(),
+      safeTracking: this.escapeLogHtml(trackingCode),
+      safeOrderId: this.escapeLogHtml(orderId),
+      safeChannel: this.escapeLogHtml(channelDisplay),
+      safeCarrierShort: this.escapeLogHtml(routing.carrierShort),
+      safeTierLabel: this.escapeLogHtml(routing.tierLabel),
+      safeCustomer: this.escapeLogHtml(safeData.customerName || "Khách mua hàng"),
+      safePhone: this.escapeLogHtml(safeData.customerPhone || "-"),
+      safeAddress: this.escapeLogHtml(safeData.address || "TP.HCM"),
+      safeSku: this.escapeLogHtml(sku),
+      safeProduct: this.escapeLogHtml(safeData.productName || sku),
+      safeBatch: this.escapeLogHtml(batchCode),
+      safeSpxRouteMain: this.escapeLogHtml(routing.spxRouteMain),
+      safeSpxStation: this.escapeLogHtml(routing.spxStationCode),
+      safeSpxPostCode: this.escapeLogHtml(routing.spxPostOfficeCode),
+      safeJtZone: this.escapeLogHtml(routing.jtZoneCode),
+      safeJtRoute: this.escapeLogHtml(routing.jtRouteCode),
+      safeJtStation: this.escapeLogHtml(routing.jtStationCode)
+    };
 
-      <div class="wb-info-grid">
-        <div class="wb-info-box wb-info-from">
-          <div class="wb-info-box-head">
-            <span class="wb-box-title wb-box-title-from">Nơi gửi hàng (Bên bán)</span>
-            <span class="wb-sub-text" style="font-size:10px;font-weight:700;">Mã kho: KHO-Q6</span>
-          </div>
-          <div class="wb-strong-val wb-info-name">ODOMS Store — Kho Phường Bình Phú</div>
-          <div class="wb-sub-text wb-info-line">Địa chỉ: 186 An Dương Vương, Phường Bình Phú, TP.HCM</div>
-          <div class="wb-sub-text wb-info-line">Điện thoại: <strong class="wb-strong-val">028.7777.6868</strong></div>
-        </div>
+    const html =
+      templateKey === "pos_receipt"
+        ? this.buildWaybillPosReceiptTemplateHtml(ctx)
+        : templateKey === "tiktok_jt"
+        ? this.buildWaybillTiktokJtTemplateHtml(ctx)
+        : this.buildWaybillSpxTemplateHtml(ctx);
 
-        <div class="wb-info-box wb-info-to">
-          <div class="wb-info-box-head">
-            <span class="wb-box-title wb-box-title-to">Nơi nhận hàng (Bên mua)</span>
-          </div>
-          <div class="wb-strong-val wb-info-name">${safeCustomer} — ${safePhone}</div>
-          <div class="wb-sub-text wb-info-line">Địa chỉ: ${safeAddress}</div>
-          <div class="wb-sub-text wb-info-line">Hàng hóa: ${safeSku} × <strong class="wb-qty-highlight">${data.quantity} SP</strong> (${safeProduct})</div>
-        </div>
-      </div>
-
-      <div class="wb-footer-row">
-        <span>Cho phép đồng kiểm hàng hóa</span>
-        <span>Chữ ký nhân viên đóng gói / bưu tá</span>
-      </div>
-    `;
-
-    return { qrPayload, html, createdAtStr: tsText };
+    return { qrPayload, templateKey, html, createdAtStr: tsText };
   },
 
   generateWaybillAndQR(saveToHistory = true) {
@@ -7062,12 +7760,20 @@ handleResetPassword(username) {
     if (!previewEl) return;
 
     const data = this.getWaybillFormValues();
+    const chKey = this.normalizeChannelKey(data.channel);
+    const isPosChannel = chKey === "POS";
+    if (isPosChannel) {
+      data.channel = "POS";
+      data.carrier = "Tại quầy";
+      data.shippingTier = "TAI_QUAY";
+    }
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const createdAtStr = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
     const built = this.buildWaybillTicketInnerHtml(data, createdAtStr);
     previewEl.setAttribute("data-qr-content", built.qrPayload);
+    previewEl.setAttribute("data-label-template", built.templateKey);
     previewEl.innerHTML = built.html;
 
     if (saveToHistory) {
@@ -7097,12 +7803,12 @@ handleResetPassword(username) {
 
       // Đẩy vận đơn vào bảng VanDon & tự động cập nhật ĐVVC thật về đơn hàng tương ứng (DatHang)
       if (window.omsEngine && typeof window.omsEngine.upsertShipment === "function") {
-        window.omsEngine.upsertShipment({
+        const upsertPayload = {
           trackingCode: data.trackingCode,
           orderId: data.orderId,
           channel: data.channel,
-          carrier: data.carrier,
-          shippingTier: data.channel === "SHOPEE" ? "HOA_TOC" : "NHANH",
+          carrier: isPosChannel ? "Tại quầy" : data.carrier,
+          shippingTier: isPosChannel ? "TIEU_CHUAN" : data.channel === "SHOPEE" ? "HOA_TOC" : "NHANH",
           shippingFee: 0,
           isFreeship: true,
           totalCod: data.totalAmount,
@@ -7115,7 +7821,13 @@ handleResetPassword(username) {
           batchCode: data.batchCode,
           handoverTime: createdAtStr,
           lastUpdateTime: createdAtStr
-        });
+        };
+        if (isPosChannel) {
+          upsertPayload.shippingTierLabel = "Bàn giao trực tiếp";
+          upsertPayload.currentLocation = "Khách mua & nhận hàng trực tiếp tại Kho Phường Bình Phú";
+          upsertPayload.shipperName = "Nhân viên bán hàng tại quầy";
+        }
+        window.omsEngine.upsertShipment(upsertPayload);
         this.syncShipmentsFromEngine();
 
         if (beforeSnapshot) {
@@ -7340,6 +8052,7 @@ handleResetPassword(username) {
 
     const built = this.buildWaybillTicketInnerHtml(found, found.createdAt || "");
     areaEl.setAttribute("data-qr-content", built.qrPayload);
+    areaEl.setAttribute("data-label-template", built.templateKey);
     areaEl.innerHTML = built.html;
     if (subEl) {
       subEl.innerText = `Mã vận đơn: ${found.trackingCode} · Đơn gốc: ${found.orderId}`;
@@ -7377,6 +8090,901 @@ handleResetPassword(username) {
     this.printWaybillQrTicket(found);
   },
 
+  // Dựng tài liệu in nhiệt A6 độc lập (khổ vật lý 105mm × 148mm, @page size: auto + margin: 0 xóa header/footer trên cả Microsoft Print to PDF A4 & máy in nhiệt A6)
+  buildWaybillPrintDocumentHtml(data, ticketInnerHtml) {
+    const safeTitleTrk = this.escapeLogHtml((data && data.trackingCode) || "ODOMS");
+    const isPos = this.normalizeChannelKey(data && data.channel) === "POS";
+    const docTitle = isPos ? `Hóa đơn bán lẻ tại quầy - ${safeTitleTrk}` : `Phiếu vận đơn A6 - ${safeTitleTrk}`;
+    return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${docTitle}</title>
+  <style>
+    @page {
+      size: auto;
+      margin: 0 !important;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: #FFFFFF;
+      color: #000000;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .wb-a6-print-page {
+      width: 105mm;
+      height: 148mm;
+      padding: 3.5mm;
+      margin: 0 auto;
+      box-sizing: border-box;
+      background: #FFFFFF;
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
+      page-break-after: avoid;
+    }
+    .wb-a6-sheet {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      border: 1.5px solid #000000;
+      border-radius: 0px;
+      box-shadow: none;
+      background: #FFFFFF;
+      color: #000000;
+      line-height: 1.28;
+      overflow: hidden;
+      text-align: left;
+    }
+    .wb-a6-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .wb-a6-od-logo {
+      width: 5.5mm;
+      height: 5.5mm;
+      min-width: 5.5mm;
+      font-size: 7.5pt;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .wb-a6-inverted {
+      background: #000000 !important;
+      color: #FFFFFF !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .wb-a6-inverted span,
+    .wb-a6-inverted strong,
+    .wb-a6-inverted div {
+      color: #FFFFFF !important;
+    }
+    .wb-a6-barcode-svg {
+      display: block;
+      width: 100%;
+      background: #FFFFFF;
+    }
+    .wb-a6-qr-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #FFFFFF;
+      border: 1px solid #000000;
+      padding: 0.6mm;
+    }
+    .wb-a6-qr-wrap svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* MAU A: SPX */
+    .wb-spx-tier-1 {
+      display: grid;
+      grid-template-columns: 44% 56%;
+      border-bottom: 1.5px solid #000000;
+      flex-shrink: 0;
+    }
+    .wb-spx-brand-col {
+      padding: 1.8mm 2mm;
+      border-right: 1px solid #000000;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 1.2mm;
+      min-width: 0;
+    }
+    .wb-spx-brand-row {
+      display: flex;
+      align-items: center;
+      gap: 1.4mm;
+      min-width: 0;
+    }
+    .wb-spx-channel-name {
+      font-size: 8.5pt;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-spx-carrier-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.2mm;
+      min-width: 0;
+    }
+    .wb-spx-carrier-name {
+      font-size: 9.5pt;
+      font-weight: 900;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-spx-svc-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 6.5mm;
+      height: 5.2mm;
+      padding: 0 1mm;
+      border: 1.5px solid #000000;
+      font-size: 8pt;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+    .wb-spx-barcode-col {
+      padding: 1.4mm 2mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.5mm;
+      min-width: 0;
+    }
+    .wb-spx-barcode-wrap,
+    .wb-spx-barcode-wrap .wb-a6-barcode-svg {
+      width: 100%;
+      height: 8.8mm;
+    }
+    .wb-spx-id-line {
+      font-size: 6.8pt;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-spx-id-line strong {
+      font-size: 7.2pt;
+      font-weight: 800;
+    }
+    .wb-spx-tier-2 {
+      display: grid;
+      grid-template-columns: 50% 50%;
+      border-bottom: 1.5px solid #000000;
+      flex-shrink: 0;
+    }
+    .wb-spx-addr-col {
+      padding: 1.6mm 2mm;
+      font-size: 7.2pt;
+      line-height: 1.3;
+      min-width: 0;
+    }
+    .wb-spx-addr-col.is-from {
+      border-right: 1px dashed #000000;
+    }
+    .wb-spx-addr-head {
+      font-size: 7pt;
+      font-weight: 800;
+      margin-bottom: 0.4mm;
+    }
+    .wb-spx-addr-name {
+      font-size: 7.6pt;
+      font-weight: 800;
+      margin-bottom: 0.4mm;
+      word-break: break-word;
+    }
+    .wb-spx-addr-line {
+      font-size: 7pt;
+      line-height: 1.3;
+      margin-top: 0.4mm;
+      word-break: break-word;
+    }
+    .wb-spx-tier-3 {
+      display: grid;
+      grid-template-columns: 64% 36%;
+      border-bottom: 1.5px solid #000000;
+      min-height: 9.5mm;
+      flex-shrink: 0;
+    }
+    .wb-spx-route-main {
+      border-right: 1px dashed #000000;
+      padding: 1.2mm 1.5mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13pt;
+      font-weight: 900;
+      letter-spacing: 0.3px;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .wb-spx-route-station {
+      padding: 1.2mm 1.5mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5pt;
+      font-weight: 900;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .wb-spx-tier-4 {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: 62% 38%;
+      border-bottom: 1.5px solid #000000;
+      min-height: 0;
+    }
+    .wb-spx-goods-col {
+      border-right: 1px dashed #000000;
+      padding: 1.8mm 2mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 2mm;
+      min-width: 0;
+    }
+    .wb-spx-goods-title {
+      font-size: 7.6pt;
+      font-weight: 800;
+      padding-bottom: 1mm;
+      border-bottom: 1px solid #000000;
+      margin-bottom: 1.2mm;
+    }
+    .wb-spx-goods-item {
+      font-size: 7.5pt;
+      font-weight: 600;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .wb-spx-goods-batch {
+      margin-top: 1.5mm;
+      padding: 0.8mm 1.4mm;
+      border: 1px solid #000000;
+      font-size: 7.2pt;
+      font-weight: 700;
+      word-break: break-word;
+    }
+    .wb-spx-goods-note {
+      font-size: 6.4pt;
+      font-style: italic;
+      line-height: 1.25;
+      border-top: 1px dashed #666666;
+      padding-top: 1mm;
+    }
+    .wb-spx-qr-col {
+      padding: 1.6mm 1.5mm;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.2mm;
+      min-width: 0;
+    }
+    .wb-spx-qr-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1mm;
+      width: 100%;
+    }
+    .wb-spx-qr-wrap {
+      width: 23.5mm;
+      height: 23.5mm;
+    }
+    .wb-spx-post-code {
+      font-size: 7.8pt;
+      font-weight: 900;
+      text-align: center;
+    }
+    .wb-spx-order-date-box {
+      width: 100%;
+      border-top: 1px dashed #000000;
+      padding-top: 1.2mm;
+      text-align: center;
+    }
+    .wb-spx-order-date-label {
+      font-size: 6.6pt;
+      font-weight: 700;
+    }
+    .wb-spx-order-date-val {
+      font-size: 8pt;
+      font-weight: 900;
+      margin-top: 0.3mm;
+    }
+    .wb-spx-order-time-val {
+      font-size: 7.6pt;
+      font-weight: 800;
+    }
+    .wb-spx-tier-5 {
+      display: grid;
+      grid-template-columns: 52% 48%;
+      flex-shrink: 0;
+      margin-top: auto;
+    }
+    .wb-spx-pay-col {
+      border-right: 1px dashed #000000;
+      padding: 1.8mm 2mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1.2mm;
+      min-width: 0;
+    }
+    .wb-spx-pay-label {
+      font-size: 7pt;
+      font-weight: 700;
+    }
+    .wb-spx-pay-amount {
+      font-size: 14pt;
+      font-weight: 900;
+      line-height: 1.15;
+      word-break: break-word;
+    }
+    .wb-spx-pay-guide {
+      font-size: 7pt;
+      line-height: 1.3;
+    }
+    .wb-spx-pay-hotline {
+      font-size: 6.5pt;
+      font-weight: 600;
+      border-top: 1px dashed #666666;
+      padding-top: 1mm;
+    }
+    .wb-spx-sign-col {
+      padding: 1.6mm 2mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1mm;
+      min-width: 0;
+    }
+    .wb-spx-sign-carrier {
+      font-size: 6.6pt;
+      font-weight: 700;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-spx-sign-box {
+      border: 1px solid #000000;
+      padding: 1mm 1.2mm;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 16mm;
+      text-align: center;
+    }
+    .wb-spx-sign-title {
+      font-size: 7.4pt;
+      font-weight: 800;
+    }
+    .wb-spx-sign-note {
+      font-size: 6pt;
+      line-height: 1.2;
+      margin-top: 0.4mm;
+    }
+    .wb-spx-return-note {
+      font-size: 6.6pt;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    /* MAU B: TIKTOK / JT */
+    .wb-tt-tier-1 {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      border-bottom: 1.5px solid #000000;
+      min-height: 9mm;
+      flex-shrink: 0;
+    }
+    .wb-tt-brand-left {
+      display: flex;
+      align-items: center;
+      gap: 1.5mm;
+      padding: 1.2mm 2mm;
+    }
+    .wb-tt-channel-name {
+      font-size: 8.8pt;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .wb-tt-brand-center {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1mm 1.5mm;
+      font-size: 10.5pt;
+      font-weight: 900;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-tt-svc-box {
+      width: 11mm;
+      min-width: 11mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12pt;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+    .wb-tt-tier-2 {
+      border-bottom: 1.5px solid #000000;
+      padding: 1.6mm 3mm 1.2mm;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .wb-tt-barcode-wrap,
+    .wb-tt-barcode-wrap .wb-a6-barcode-svg {
+      width: 100%;
+      height: 9.5mm;
+    }
+    .wb-tt-tracking-big {
+      margin-top: 0.8mm;
+      font-size: 12.5pt;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      line-height: 1.15;
+      word-break: break-all;
+    }
+    .wb-tt-tier-3 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2mm;
+      border-bottom: 1.5px solid #000000;
+      padding: 1.3mm 2mm;
+      font-size: 7.2pt;
+      flex-shrink: 0;
+    }
+    .wb-tt-sender-left {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .wb-tt-sender-right {
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .wb-tt-tier-4 {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: 62% 38%;
+      border-bottom: 1.5px solid #000000;
+      min-height: 0;
+    }
+    .wb-tt-recv-col {
+      border-right: 1.5px solid #000000;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .wb-tt-recv-head {
+      border-bottom: 1px solid #000000;
+      padding: 1.5mm 2mm;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1.5mm;
+      flex-wrap: wrap;
+    }
+    .wb-tt-recv-name-wrap {
+      font-size: 7pt;
+      min-width: 0;
+    }
+    .wb-tt-recv-name {
+      font-size: 8.8pt;
+      font-weight: 900;
+      display: block;
+      margin-top: 0.3mm;
+      word-break: break-word;
+    }
+    .wb-tt-recv-phone {
+      font-size: 8pt;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .wb-tt-recv-addr {
+      padding: 2mm 2mm;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.7mm;
+      font-size: 8pt;
+      font-weight: 600;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .wb-tt-addr-seg {
+      display: block;
+    }
+    .wb-tt-route-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .wb-tt-route-1 {
+      border-bottom: 1px solid #000000;
+      padding: 1mm 1.5mm;
+      text-align: center;
+      font-size: 11.5pt;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .wb-tt-route-2 {
+      border-bottom: 1px solid #000000;
+      padding: 1.2mm 1.5mm;
+      text-align: center;
+      font-size: 12.5pt;
+      font-weight: 900;
+      line-height: 1.15;
+    }
+    .wb-tt-route-3 {
+      border-bottom: 1px solid #000000;
+      padding: 1mm 1.5mm;
+      text-align: center;
+      font-size: 10.5pt;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .wb-tt-qr-cell {
+      flex: 1 1 auto;
+      padding: 1.4mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wb-tt-qr-wrap {
+      width: 21.5mm;
+      height: 21.5mm;
+    }
+    .wb-tt-tier-5 {
+      display: grid;
+      grid-template-columns: 46% 54%;
+      border-bottom: 1.5px solid #000000;
+      flex-shrink: 0;
+    }
+    .wb-tt-pay-col {
+      border-right: 1px solid #000000;
+      padding: 1.5mm 2mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 1mm;
+      min-width: 0;
+    }
+    .wb-tt-cod-box {
+      padding: 1.2mm 1.5mm;
+      text-align: center;
+      border: 1.5px solid #000000;
+    }
+    .wb-tt-cod-label {
+      font-size: 6.4pt;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .wb-tt-cod-val {
+      font-size: 9.8pt;
+      font-weight: 900;
+      margin-top: 0.4mm;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+    .wb-tt-cod-box.is-prepaid .wb-tt-cod-val {
+      font-size: 8pt;
+    }
+    .wb-tt-inspect-note {
+      font-size: 6.6pt;
+      font-weight: 700;
+      text-align: center;
+    }
+    .wb-tt-meta-col {
+      padding: 1.3mm 2mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.7mm;
+      font-size: 7pt;
+      min-width: 0;
+    }
+    .wb-tt-meta-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1.5mm;
+    }
+    .wb-tt-meta-key {
+      white-space: nowrap;
+    }
+    .wb-tt-meta-val {
+      font-weight: 800;
+      text-align: right;
+      word-break: break-word;
+    }
+    .wb-tt-tier-6 {
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      margin-top: auto;
+    }
+    .wb-tt-prod-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 6.9pt;
+    }
+    .wb-tt-prod-table th,
+    .wb-tt-prod-table td {
+      padding: 1mm 1.4mm;
+      border-bottom: 1px solid #000000;
+      border-right: 1px solid #000000;
+      vertical-align: top;
+      text-align: left;
+      white-space: normal;
+      word-break: break-word;
+    }
+    .wb-tt-prod-table th:last-child,
+    .wb-tt-prod-table td:last-child {
+      border-right: none;
+      text-align: right;
+    }
+    .wb-tt-prod-table th {
+      font-size: 6.6pt;
+      font-weight: 800;
+    }
+    .wb-tt-col-name { width: 44%; }
+    .wb-tt-col-sku { width: 24%; }
+    .wb-tt-col-batch { width: 22%; }
+    .wb-tt-col-qty { width: 10%; }
+    .wb-tt-summary-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2mm;
+      padding: 1.3mm 2mm;
+      font-size: 7pt;
+    }
+    .wb-tt-footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2mm;
+      border-top: 1.5px solid #000000;
+      padding: 1.1mm 2mm;
+      font-size: 7pt;
+      font-weight: 800;
+    }
+
+    /* MAU 3: HOA DON BAN LE TAI QUAY (POS) */
+    .wb-pos-tier-1 {
+      border-bottom: 1.5px solid #000000;
+      flex-shrink: 0;
+    }
+    .wb-pos-brand-head {
+      display: flex;
+      align-items: center;
+      gap: 2.2mm;
+      padding: 2mm 2.5mm 1.8mm;
+      border-bottom: 1px solid #000000;
+    }
+    .wb-pos-brand-head .wb-a6-od-logo {
+      width: 7mm;
+      height: 7mm;
+      min-width: 7mm;
+      font-size: 8.8pt;
+    }
+    .wb-pos-store-meta {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .wb-pos-store-name {
+      font-size: 8.4pt;
+      font-weight: 900;
+      line-height: 1.25;
+    }
+    .wb-pos-store-sub {
+      font-size: 6.7pt;
+      line-height: 1.3;
+      margin-top: 0.3mm;
+    }
+    .wb-pos-title-bar {
+      padding: 1.5mm 2.5mm;
+      text-align: center;
+      font-size: 10pt;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+    }
+    .wb-pos-tier-2 {
+      border-bottom: 1.5px solid #000000;
+      padding: 1.8mm 2.5mm;
+      display: flex;
+      flex-direction: column;
+      gap: 1.2mm;
+      font-size: 7.2pt;
+      flex-shrink: 0;
+    }
+    .wb-pos-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.2mm 2.5mm;
+    }
+    .wb-pos-meta-cell {
+      min-width: 0;
+      line-height: 1.3;
+    }
+    .wb-pos-meta-label {
+      display: block;
+      font-size: 6.4pt;
+      font-weight: 600;
+    }
+    .wb-pos-meta-val {
+      display: block;
+      font-size: 7.3pt;
+      font-weight: 800;
+      word-break: break-word;
+    }
+    .wb-pos-customer-row {
+      border-top: 1px dashed #000000;
+      padding-top: 1.2mm;
+      font-size: 7.3pt;
+      line-height: 1.3;
+      word-break: break-word;
+    }
+    .wb-pos-tier-3 {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1.5px solid #000000;
+      min-height: 0;
+    }
+    .wb-pos-prod-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 7.1pt;
+    }
+    .wb-pos-prod-table th,
+    .wb-pos-prod-table td {
+      padding: 1.2mm 1.5mm;
+      border-bottom: 1px solid #000000;
+      border-right: 1px solid #000000;
+      vertical-align: top;
+      text-align: left;
+      white-space: normal;
+      word-break: break-word;
+    }
+    .wb-pos-prod-table th:last-child,
+    .wb-pos-prod-table td:last-child {
+      border-right: none;
+      text-align: right;
+    }
+    .wb-pos-prod-table th {
+      font-size: 6.6pt;
+      font-weight: 800;
+    }
+    .wb-pos-col-name { width: 44%; }
+    .wb-pos-col-sku { width: 24%; }
+    .wb-pos-col-batch { width: 22%; }
+    .wb-pos-col-qty { width: 10%; }
+    .wb-pos-qty-total {
+      margin-top: auto;
+      padding: 1.3mm 2.5mm;
+      border-top: 1px dashed #000000;
+      text-align: right;
+      font-size: 7.3pt;
+      font-weight: 800;
+    }
+    .wb-pos-tier-4 {
+      border-bottom: 1.5px solid #000000;
+      padding: 2mm 2.5mm;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5mm;
+      flex-shrink: 0;
+    }
+    .wb-pos-amount-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 2mm;
+    }
+    .wb-pos-amount-label {
+      font-size: 7.6pt;
+      font-weight: 700;
+    }
+    .wb-pos-amount-val {
+      font-size: 13.5pt;
+      font-weight: 900;
+      line-height: 1.15;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .wb-pos-pay-status-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0.8mm;
+    }
+    .wb-pos-pay-status-label {
+      font-size: 6.6pt;
+      font-weight: 700;
+    }
+    .wb-pos-status-box {
+      width: 100%;
+      padding: 1.3mm 2mm;
+      border: 1.5px solid #000000;
+      text-align: center;
+      font-size: 8.2pt;
+      font-weight: 900;
+      letter-spacing: 0.3px;
+    }
+    .wb-pos-tier-5 {
+      padding: 2mm 2.5mm 1.5mm;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.2mm;
+      flex-shrink: 0;
+      margin-top: auto;
+    }
+    .wb-pos-qr-wrap {
+      width: 23mm;
+      height: 23mm;
+    }
+    .wb-pos-qr-hint {
+      font-size: 6.6pt;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.3;
+    }
+    .wb-pos-thanks-bar {
+      width: 100%;
+      border-top: 1px dashed #000000;
+      padding-top: 1.2mm;
+      text-align: center;
+      font-size: 7.4pt;
+      font-weight: 800;
+    }
+  </style>
+</head>
+<body>
+  <div class="wb-a6-print-page">${ticketInnerHtml}</div>
+</body>
+</html>`;
+  },
+
   // In trực tiếp phiếu vận đơn A6 1 chạm qua iframe ẩn (không mở cửa sổ phụ about:blank, hỗ trợ truyền dữ liệu riêng overrideData)
   printWaybillQrTicket(overrideData) {
     const isCustomRecord = Boolean(overrideData && typeof overrideData === "object" && overrideData.trackingCode);
@@ -7397,128 +9005,14 @@ handleResetPassword(username) {
       }
       this.generateWaybillAndQR(shouldSave);
       const ticketEl = document.getElementById("printableWaybillTicketArea");
-      if (ticketEl && ticketEl.innerHTML) {
+      if (ticketEl && ticketEl.innerHTML && ticketEl.innerHTML.includes("wb-a6-sheet")) {
         ticketInnerHtml = ticketEl.innerHTML;
       } else {
         ticketInnerHtml = this.buildWaybillTicketInnerHtml(data, data.createdAt || "").html;
       }
     }
 
-    const safeTitleTrk = this.escapeLogHtml(data.trackingCode);
-    const printDocHtml = `<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <title>Phiếu vận đơn A6 - ${safeTitleTrk}</title>
-  <style>
-    @page { size: 105mm 148mm; margin: 4mm; }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #000000;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-variant-numeric: tabular-nums;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .waybill-ticket-preview {
-      width: 100%;
-      max-width: 100%;
-      margin: 0 auto;
-      background: #ffffff;
-      border: 1.5px dashed #000000;
-      border-radius: 0px;
-      padding: 10px 12px;
-      break-inside: avoid;
-    }
-    .wb-ticket-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      border-bottom: 1.5px solid #000000;
-      padding-bottom: 8px;
-      margin-bottom: 8px;
-    }
-    .wb-brand-box { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .wb-brand-logo {
-      width: 28px; height: 28px; background: #000000; color: #ffffff;
-      font-weight: 900; font-size: 12px; border-radius: 0px;
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .wb-ticket-title-main { font-weight: 800; font-size: 11.5px; line-height: 1.25; }
-    .wb-ticket-sub-line { font-size: 9.5px; margin-top: 2px; }
-    .wb-ticket-carrier-line { font-size: 9.5px; font-weight: 700; margin-top: 3px; }
-    .wb-ticket-channel-tag {
-      display: inline-block; padding: 2px 6px; border-radius: 0px;
-      font-size: 10px; font-weight: 800; border: 1px solid #000000;
-      background: #ffffff; color: #000000;
-    }
-    .wb-qr-and-code-row {
-      display: grid;
-      grid-template-columns: 116px minmax(0, 1fr);
-      gap: 10px;
-      align-items: center;
-      background: #ffffff;
-      border: 1px solid #000000;
-      border-radius: 0px;
-      padding: 8px;
-      margin-bottom: 8px;
-    }
-    .wb-qr-box {
-      background: #ffffff;
-      border: 1px solid #000000;
-      border-radius: 0px;
-      padding: 4px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    .wb-qr-svg-wrap { width: 104px; height: 104px; background: #ffffff; }
-    .wb-qr-svg-wrap svg { display: block; width: 104px; height: 104px; }
-    .wb-qr-caption { font-size: 8.5px; font-weight: 800; margin-top: 3px; color: #000000; text-align: center; }
-    .wb-code-label { font-size: 9px; font-weight: 700; text-transform: uppercase; }
-    .wb-code-display { font-size: 13.5px; font-weight: 800; font-family: monospace; margin: 2px 0 6px; word-break: break-all; }
-    .wb-meta-grid { display: grid; grid-template-columns: 1fr; gap: 3px; font-size: 10px; }
-    .wb-info-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 8px;
-      font-size: 10.5px;
-      margin-bottom: 8px;
-    }
-    .wb-info-box {
-      border: 1px solid #000000;
-      border-left: 3px solid #000000;
-      border-radius: 0px;
-      padding: 7px 9px;
-      background: #ffffff;
-    }
-    .wb-info-box-head { display: flex; justify-content: space-between; margin-bottom: 3px; }
-    .wb-box-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; }
-    .wb-info-name { font-size: 11px; font-weight: 700; }
-    .wb-info-line { font-size: 10px; margin-top: 2px; line-height: 1.35; }
-    .wb-footer-row {
-      display: flex; justify-content: space-between; gap: 8px; font-size: 9.5px;
-      font-weight: 600; border-top: 1px dashed #000000; padding-top: 6px;
-    }
-    .wb-title-main, .wb-code-display, .wb-strong-val, .wb-box-title, .wb-qty-highlight, .wb-sub-text, .wb-footer-row {
-      color: #000000 !important;
-    }
-    .wb-cod-pill {
-      display: inline-block; min-width: 90px; padding: 2px 6px;
-      border: 1.5px solid #000000; background: #ffffff; color: #000000;
-      text-align: center; font-weight: 800; font-size: 11px; border-radius: 0px;
-    }
-  </style>
-</head>
-<body>
-  <div class="waybill-ticket-preview">${ticketInnerHtml}</div>
-</body>
-</html>`;
+    const printDocHtml = this.buildWaybillPrintDocumentHtml(data, ticketInnerHtml);
 
     // Tái sử dụng duy nhất 1 iframe in ẩn #odomsPrintIframe (không rò rỉ DOM, không mở about:blank)
     let iframe = document.getElementById("odomsPrintIframe");
@@ -8916,10 +10410,21 @@ handleResetPassword(username) {
   },
 
   // ============================================================================
-  // PHÂN HỆ BÁO CÁO & ĐỐI CHIẾU TỔNG HỢP — 100% SỐ LIỆU THỰC <= Date.now() (v39)
+  // PHÂN HỆ BÁO CÁO & ĐỐI CHIẾU TỔNG HỢP — BỐ CỤC LỆCH TRỤC & IN WYSIWYG (v41)
   // ============================================================================
   reportsInvPage: 1,
   reportsInvPageSize: 10,
+  reportsPrintExpandAll: false,
+  _repPrintHooksBound: false,
+  reportsViewModesStorageKey: "ODOMS_REPORTS_VIEW_MODES_V41",
+  _repModesLoaded: false,
+  reportsCardModes: {
+    trend: "chart",
+    channels: "table",
+    categoryCash: "chart",
+    inventory: "table"
+  },
+  _lastReportsTrendBuckets: [],
   _repPeriodOptSig: "",
   _repInvCatOptSig: "",
 
@@ -9224,6 +10729,8 @@ handleResetPassword(username) {
   },
 
   onReportsFilterChange() {
+    this.hideReportsChannelPopover();
+    this.hideReportsTrendCrosshair();
     this.renderReportsSummary();
   },
 
@@ -9238,6 +10745,366 @@ handleResetPassword(username) {
     this.renderReportsInventoryTable();
   },
 
+  getDefaultReportsCardModes() {
+    return {
+      trend: "chart",
+      channels: "table",
+      categoryCash: "chart",
+      inventory: "table"
+    };
+  },
+
+  loadReportsCardModes(forceReload = false) {
+    if (this._repModesLoaded && !forceReload) {
+      return this.reportsCardModes;
+    }
+    const defaults = this.getDefaultReportsCardModes();
+    const resolved = { ...defaults };
+    try {
+      if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
+        const raw = localStorage.getItem(this.reportsViewModesStorageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            Object.keys(defaults).forEach((k) => {
+              if (parsed[k] === "chart" || parsed[k] === "table") {
+                resolved[k] = parsed[k];
+              }
+            });
+          }
+        }
+      }
+    } catch (e) {
+      // Bỏ qua nếu trình duyệt chặn lưu trữ cục bộ
+    }
+    this.reportsCardModes = resolved;
+    this._repModesLoaded = true;
+    return this.reportsCardModes;
+  },
+
+  saveReportsCardModes() {
+    try {
+      if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
+        localStorage.setItem(this.reportsViewModesStorageKey, JSON.stringify(this.reportsCardModes));
+      }
+    } catch (e) {
+      // Bỏ qua nếu bộ nhớ đầy hoặc bị chặn
+    }
+  },
+
+  getReportsPrintModeLabel() {
+    const modes = this.reportsCardModes || this.getDefaultReportsCardModes();
+    const vals = ["trend", "channels", "categoryCash", "inventory"].map((k) => (modes[k] === "table" ? "table" : "chart"));
+    if (vals.every((v) => v === "chart")) return "Toàn bộ biểu đồ";
+    if (vals.every((v) => v === "table")) return "Toàn bộ bảng số liệu";
+    return "Kết hợp biểu đồ & bảng theo tùy chọn";
+  },
+
+  setReportsCardMode(cardKey, mode, persist = true) {
+    const validCards = {
+      trend: {
+        cardId: "repCardTrend",
+        chartBtnId: "btnRepTrendModeChart",
+        tableBtnId: "btnRepTrendModeTable"
+      },
+      channels: {
+        cardId: "repCardChannels",
+        chartBtnId: "btnRepChannelsModeChart",
+        tableBtnId: "btnRepChannelsModeTable"
+      },
+      categoryCash: {
+        cardId: "repCardCategoryCash",
+        chartBtnId: "btnRepCatCashModeChart",
+        tableBtnId: "btnRepCatCashModeTable"
+      },
+      inventory: {
+        cardId: "repCardInventory",
+        chartBtnId: "btnRepInvModeChart",
+        tableBtnId: "btnRepInvModeTable"
+      }
+    };
+    const cfg = validCards[cardKey];
+    if (!cfg) return;
+    if (!this._repModesLoaded) {
+      this.loadReportsCardModes();
+    }
+    const normalizedMode = mode === "chart" ? "chart" : "table";
+    this.reportsCardModes[cardKey] = normalizedMode;
+    if (persist) {
+      this.saveReportsCardModes();
+    }
+    this.hideReportsChannelPopover();
+    this.hideReportsTrendCrosshair();
+
+    const cardEl = document.getElementById(cfg.cardId);
+    if (cardEl) {
+      if (typeof cardEl.setAttribute === "function") {
+        cardEl.setAttribute("data-active-mode", normalizedMode);
+      }
+      if (typeof cardEl.querySelectorAll === "function") {
+        const panels = Array.from(cardEl.querySelectorAll(".rep-card-panel") || []);
+        panels.forEach((p) => {
+          const pMode = typeof p.getAttribute === "function" ? p.getAttribute("data-panel") : "";
+          if (p && p.classList && typeof p.classList.toggle === "function") {
+            p.classList.toggle("hidden", pMode !== normalizedMode);
+          }
+        });
+      }
+    }
+
+    const chartBtn = document.getElementById(cfg.chartBtnId);
+    const tableBtn = document.getElementById(cfg.tableBtnId);
+    if (chartBtn) {
+      if (chartBtn.classList && typeof chartBtn.classList.toggle === "function") {
+        chartBtn.classList.toggle("active", normalizedMode === "chart");
+      }
+      if (typeof chartBtn.setAttribute === "function") {
+        chartBtn.setAttribute("aria-pressed", normalizedMode === "chart" ? "true" : "false");
+      }
+    }
+    if (tableBtn) {
+      if (tableBtn.classList && typeof tableBtn.classList.toggle === "function") {
+        tableBtn.classList.toggle("active", normalizedMode === "table");
+      }
+      if (typeof tableBtn.setAttribute === "function") {
+        tableBtn.setAttribute("aria-pressed", normalizedMode === "table" ? "true" : "false");
+      }
+    }
+
+    const modeLblEl = document.getElementById("repPrintModeLabel");
+    if (modeLblEl) {
+      modeLblEl.innerText = this.getReportsPrintModeLabel();
+    }
+  },
+
+  syncReportsCardModesUI() {
+    const modes = this.loadReportsCardModes();
+    this.setReportsCardMode("trend", modes.trend || "chart", false);
+    this.setReportsCardMode("channels", modes.channels || "table", false);
+    this.setReportsCardMode("categoryCash", modes.categoryCash || "chart", false);
+    this.setReportsCardMode("inventory", modes.inventory || "table", false);
+  },
+
+  bindReportsPrintHooks() {
+    if (this._repPrintHooksBound || typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return;
+    }
+    this._repPrintHooksBound = true;
+    window.addEventListener("beforeprint", () => {
+      if (this.currentMenuTab === "reports") {
+        this.prepareReportsForPrint();
+      }
+    });
+    window.addEventListener("afterprint", () => {
+      if (this.reportsPrintExpandAll) {
+        this.restoreReportsAfterPrint();
+      }
+    });
+  },
+
+  syncReportsPrintMetadata(precomputedCtx) {
+    const ctx = precomputedCtx || this._lastReportsContext || this.getReportsActiveFilterContext();
+    const nowDt = new Date(Date.now());
+    const pad = (n) => String(n).padStart(2, "0");
+    const printTs = `${pad(nowDt.getHours())}:${pad(nowDt.getMinutes())}:${pad(nowDt.getSeconds())} ${pad(nowDt.getDate())}/${pad(nowDt.getMonth() + 1)}/${nowDt.getFullYear()}`;
+    const setTxt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = val;
+    };
+    setTxt("repPrintTimestamp", printTs);
+    setTxt("repPrintPeriodLabel", (ctx && ctx.periodLabel) || "Tất cả thời gian");
+    setTxt("repPrintChannelLabel", (ctx && ctx.channelLabel) || "Tất cả 5 kênh");
+    setTxt("repPrintModeLabel", this.getReportsPrintModeLabel());
+  },
+
+  prepareReportsForPrint() {
+    this.hideReportsChannelPopover();
+    this.hideReportsTrendCrosshair();
+    this.syncReportsCardModesUI();
+    this.syncReportsPrintMetadata();
+    // QUY TẮC IN ĐÚNG LỰA CHỌN: CHỈ bung đủ 25/25 dòng tồn kho KHI Thẻ 4 đang ở chế độ Bảng
+    if (this.reportsCardModes && this.reportsCardModes.inventory === "table") {
+      this.reportsPrintExpandAll = true;
+      this.renderReportsInventoryTable();
+    } else {
+      this.reportsPrintExpandAll = false;
+    }
+  },
+
+  restoreReportsAfterPrint() {
+    if (!this.reportsPrintExpandAll) return;
+    this.reportsPrintExpandAll = false;
+    this.renderReportsInventoryTable();
+  },
+
+  printReportsSummary() {
+    this.bindReportsPrintHooks();
+    this.prepareReportsForPrint();
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+      window.print();
+    }
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (this.reportsPrintExpandAll) {
+          this.restoreReportsAfterPrint();
+        }
+      }, 300);
+    }
+  },
+
+  positionReportsPopover(popEl, ev, boxW = 320, boxH = 148) {
+    if (!popEl || !ev || !popEl.style) return;
+    const vw = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 1280;
+    const vh = typeof window !== "undefined" && window.innerHeight ? window.innerHeight : 720;
+    const clientX = Number(ev.clientX) || 0;
+    const clientY = Number(ev.clientY) || 0;
+    const left = Math.min(vw - boxW - 14, Math.max(12, clientX + 16));
+    const top = clientY + boxH + 18 > vh ? Math.max(12, clientY - boxH - 12) : clientY + 14;
+    popEl.style.left = `${left}px`;
+    popEl.style.top = `${top}px`;
+  },
+
+  showReportsChannelPopover(chKey, ev) {
+    if (typeof window !== "undefined" && Number(window.innerWidth) > 0 && window.innerWidth < 1024) {
+      return;
+    }
+    const popEl = document.getElementById("repChannelHoverPopover");
+    const ctx = this._lastReportsContext;
+    if (!popEl || !ctx || !Array.isArray(ctx.channelRows)) return;
+
+    const row = ctx.channelRows.find((r) => r && r.key === chKey);
+    if (!row) return;
+
+    const safeEsc = (s) => (typeof this.escapeLogHtml === "function" ? this.escapeLogHtml(s) : String(s || ""));
+    const fmtPct = (v) =>
+      typeof this.formatRevPercentVi === "function" ? this.formatRevPercentVi(v) : Number(v || 0).toFixed(1).replace(".", ",");
+    const rateTxt = row.received > 0 ? `${fmtPct(row.holdRate)}% giữ hàng` : "Chưa có đơn";
+    const riskCount = (Number(row.waiting) || 0) + (Number(row.cancelled) || 0);
+
+    popEl.innerHTML = `
+      <div class="rep-pop-head">
+        <span class="rep-pop-title">${safeEsc(row.name)}</span>
+        <span class="rep-pop-rate">${safeEsc(rateTxt)}</span>
+      </div>
+      <div class="rep-pop-bridge-3">
+        <div class="rep-pop-step is-primary">
+          <div class="rep-pop-step-lbl">Tiếp nhận</div>
+          <div class="rep-pop-step-val">${row.received.toLocaleString("vi-VN")} đơn</div>
+        </div>
+        <div class="rep-pop-step is-amber">
+          <div class="rep-pop-step-lbl">Chờ / Thiếu / Hủy</div>
+          <div class="rep-pop-step-val">${riskCount > 0 ? `-${riskCount.toLocaleString("vi-VN")} đơn` : "0 đơn"}</div>
+        </div>
+        <div class="rep-pop-step is-emerald">
+          <div class="rep-pop-step-lbl">Đã giữ</div>
+          <div class="rep-pop-step-val">${row.allocated.toLocaleString("vi-VN")} đơn</div>
+        </div>
+      </div>
+      <div class="rep-pop-foot">
+        Chờ / Thiếu: <strong>${row.waiting.toLocaleString("vi-VN")}</strong> · Đã hủy: <strong>${row.cancelled.toLocaleString("vi-VN")}</strong> · Giá trị đã giữ: <strong>${row.revenue.toLocaleString("vi-VN")} VND</strong><br/>
+        Vận đơn: <strong>${row.shipments.toLocaleString("vi-VN")}</strong> (${row.deliveredShipments.toLocaleString("vi-VN")} đã giao) · Thu hộ: <strong>${row.codTotal.toLocaleString("vi-VN")} VND</strong>
+      </div>
+    `;
+    if (popEl.classList && typeof popEl.classList.remove === "function") {
+      popEl.classList.remove("hidden");
+    }
+    if (typeof popEl.setAttribute === "function") {
+      popEl.setAttribute("aria-hidden", "false");
+    }
+    this.positionReportsPopover(popEl, ev, 320, 152);
+  },
+
+  moveReportsChannelPopover(ev) {
+    this.positionReportsPopover(document.getElementById("repChannelHoverPopover"), ev, 320, 152);
+  },
+
+  hideReportsChannelPopover() {
+    const popEl = document.getElementById("repChannelHoverPopover");
+    if (!popEl) return;
+    if (popEl.classList && typeof popEl.classList.add === "function") {
+      popEl.classList.add("hidden");
+    }
+    if (typeof popEl.setAttribute === "function") {
+      popEl.setAttribute("aria-hidden", "true");
+    }
+  },
+
+  showReportsTrendCrosshair(bucketIdx, ev) {
+    if (typeof window !== "undefined" && Number(window.innerWidth) > 0 && window.innerWidth < 1024) {
+      return;
+    }
+    const buckets = this._lastReportsTrendBuckets || [];
+    const b = buckets[bucketIdx];
+    if (!b) return;
+
+    const vLine = document.getElementById("repTrendCrossV");
+    const hLine = document.getElementById("repTrendCrossH");
+    if (vLine && typeof vLine.setAttribute === "function") {
+      vLine.setAttribute("x1", String(b.cx));
+      vLine.setAttribute("x2", String(b.cx));
+      vLine.setAttribute("opacity", "1");
+    }
+    if (hLine && typeof hLine.setAttribute === "function") {
+      hLine.setAttribute("y1", String(b.cy));
+      hLine.setAttribute("y2", String(b.cy));
+      hLine.setAttribute("opacity", "1");
+    }
+
+    const popEl = document.getElementById("repTrendHoverPopover");
+    if (!popEl) return;
+    const safeEsc = (s) => (typeof this.escapeLogHtml === "function" ? this.escapeLogHtml(s) : String(s || ""));
+    popEl.innerHTML = `
+      <div class="rep-pop-head">
+        <span class="rep-pop-title">Mốc ${safeEsc(b.label)}</span>
+        <span class="rep-pop-rate">${b.totalCount.toLocaleString("vi-VN")} đơn</span>
+      </div>
+      <div class="rep-pop-bridge-3">
+        <div class="rep-pop-step is-emerald">
+          <div class="rep-pop-step-lbl">Đã giữ</div>
+          <div class="rep-pop-step-val">${b.allocCount.toLocaleString("vi-VN")} đơn</div>
+        </div>
+        <div class="rep-pop-step is-danger">
+          <div class="rep-pop-step-lbl">Chờ / Hủy</div>
+          <div class="rep-pop-step-val">${b.riskCount.toLocaleString("vi-VN")} đơn</div>
+        </div>
+        <div class="rep-pop-step is-primary">
+          <div class="rep-pop-step-lbl">Lũy kế</div>
+          <div class="rep-pop-step-val">${b.cumRev.toLocaleString("vi-VN")}</div>
+        </div>
+      </div>
+      <div class="rep-pop-foot">
+        Giá trị đã giữ: <strong>${b.allocRev.toLocaleString("vi-VN")} VND</strong><br/>
+        Giá trị chờ / thiếu / hủy: <strong>${b.riskRev.toLocaleString("vi-VN")} VND</strong>
+      </div>
+    `;
+    if (popEl.classList && typeof popEl.classList.remove === "function") {
+      popEl.classList.remove("hidden");
+    }
+    if (typeof popEl.setAttribute === "function") {
+      popEl.setAttribute("aria-hidden", "false");
+    }
+    this.positionReportsPopover(popEl, ev, 316, 146);
+  },
+
+  moveReportsTrendCrosshair(ev) {
+    this.positionReportsPopover(document.getElementById("repTrendHoverPopover"), ev, 316, 146);
+  },
+
+  hideReportsTrendCrosshair() {
+    const vLine = document.getElementById("repTrendCrossV");
+    const hLine = document.getElementById("repTrendCrossH");
+    if (vLine && typeof vLine.setAttribute === "function") vLine.setAttribute("opacity", "0");
+    if (hLine && typeof hLine.setAttribute === "function") hLine.setAttribute("opacity", "0");
+    const popEl = document.getElementById("repTrendHoverPopover");
+    if (!popEl) return;
+    if (popEl.classList && typeof popEl.classList.add === "function") {
+      popEl.classList.add("hidden");
+    }
+    if (typeof popEl.setAttribute === "function") {
+      popEl.setAttribute("aria-hidden", "true");
+    }
+  },
+
   ensureSingleReportsDomStructure() {
     if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
     const reportSections = Array.from(
@@ -9250,35 +11117,623 @@ handleResetPassword(username) {
     }
     const primarySec = reportSections[0];
     if (primarySec && typeof primarySec.querySelectorAll === "function") {
-      const chartCards = Array.from(primarySec.querySelectorAll(".rep-chart-card") || []);
-      if (chartCards.length > 1) {
-        chartCards.slice(1).forEach((dupChart) => {
-          if (dupChart && dupChart.parentNode) dupChart.parentNode.removeChild(dupChart);
-        });
-      }
+      ["trend", "channels", "categoryCash", "inventory"].forEach((cardKey) => {
+        const dupCards = Array.from(primarySec.querySelectorAll(`[data-rep-card="${cardKey}"]`) || []);
+        if (dupCards.length > 1) {
+          dupCards.slice(1).forEach((dc) => {
+            if (dc && dc.parentNode) dc.parentNode.removeChild(dc);
+          });
+        }
+      });
       const cards = Array.from(primarySec.querySelectorAll(".rep-panel-card") || []);
-      if (cards.length > 2) {
-        cards.slice(2).forEach((dupCard) => {
+      if (cards.length > 4) {
+        cards.slice(4).forEach((dupCard) => {
           if (dupCard && dupCard.parentNode) dupCard.parentNode.removeChild(dupCard);
         });
       }
       const tables = Array.from(primarySec.querySelectorAll("table.odoms-flat-table") || []);
-      if (tables.length > 2) {
-        tables.slice(2).forEach((dupTbl) => {
+      if (tables.length > 5) {
+        tables.slice(5).forEach((dupTbl) => {
           if (dupTbl && dupTbl.parentNode) dupTbl.parentNode.removeChild(dupTbl);
         });
       }
     }
   },
 
+  renderReportsTickerStrip(ctx) {
+    const setTxt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = val;
+    };
+    const fmtPct = (v) =>
+      typeof this.formatRevPercentVi === "function" ? this.formatRevPercentVi(v) : Number(v || 0).toFixed(1).replace(".", ",");
+
+    const totalRec = Math.max(0, Number(ctx.totals.received) || 0);
+    const totalAlloc = Math.max(0, Number(ctx.totals.allocated) || 0);
+    const allocPct = totalRec > 0 ? (totalAlloc / totalRec) * 100 : 0;
+
+    setTxt("repKpiTotalOrders", `${totalRec.toLocaleString("vi-VN")} đơn`);
+    setTxt("repKpiTotalOrdersSub", `${totalAlloc.toLocaleString("vi-VN")} đã giữ · ${fmtPct(allocPct)}%`);
+    const ordRateEl = document.getElementById("repTickerOrdersRate");
+    if (ordRateEl) {
+      ordRateEl.innerText = totalRec > 0 ? `${fmtPct(allocPct)}%` : "—";
+      if (ordRateEl.classList && typeof ordRateEl.classList.toggle === "function") {
+        ordRateEl.classList.toggle("is-positive", allocPct >= 85);
+        ordRateEl.classList.toggle("is-alert", totalRec > 0 && allocPct < 75);
+      }
+    }
+
+    const revTotal = Math.max(0, Number(ctx.totals.revenue) || 0);
+    const codTotal = Math.max(0, Number(ctx.totals.codTotal) || 0);
+    const prepaidTotal = Math.max(0, revTotal - codTotal);
+    const cashDenom = prepaidTotal + codTotal;
+    const prepaidPct = cashDenom > 0 ? (prepaidTotal / cashDenom) * 100 : 0;
+
+    setTxt("repKpiAllocatedRevenue", `${revTotal.toLocaleString("vi-VN")} VND`);
+    setTxt(
+      "repKpiAllocatedRevenueSub",
+      `${totalAlloc.toLocaleString("vi-VN")} đơn · ${(Number(ctx.totals.allocatedUnits) || 0).toLocaleString("vi-VN")} SP`
+    );
+    setTxt("repTickerRevRate", cashDenom > 0 ? `${fmtPct(prepaidPct)}% trả trước` : "—");
+
+    const shipTotal = Math.max(0, Number(ctx.totals.shipments) || 0);
+    const shipDelivered = Math.max(0, Number(ctx.totals.deliveredShipments) || 0);
+    const shipDelivPct = shipTotal > 0 ? (shipDelivered / shipTotal) * 100 : 0;
+
+    setTxt("repKpiShipments", `${shipTotal.toLocaleString("vi-VN")} vận đơn`);
+    setTxt(
+      "repKpiShipmentsSub",
+      `${shipDelivered.toLocaleString("vi-VN")} đã giao · Thu hộ ${codTotal.toLocaleString("vi-VN")} VND`
+    );
+    setTxt("repTickerShipRate", shipTotal > 0 ? `${fmtPct(shipDelivPct)}% đã giao` : "—");
+
+    const invPhys = Math.max(0, Number(ctx.invTotals.physicalStock) || 0);
+    const invAvail = Math.max(0, Number(ctx.invTotals.availableStock) || 0);
+    const invOut = Math.max(0, Number(ctx.invTotals.outOfStockCount) || 0);
+    const invAvailPct = invPhys > 0 ? (invAvail / invPhys) * 100 : 0;
+
+    setTxt("repKpiAvailableStock", `${invAvail.toLocaleString("vi-VN")} SP`);
+    setTxt(
+      "repKpiAvailableStockSub",
+      `${(Number(ctx.invTotals.skuCount) || 0).toLocaleString("vi-VN")} mặt hàng · ${invOut.toLocaleString("vi-VN")} hết hàng`
+    );
+    const stockRateEl = document.getElementById("repTickerStockRate");
+    if (stockRateEl) {
+      stockRateEl.innerText = invPhys > 0 ? `${fmtPct(invAvailPct)}%` : "—";
+      if (stockRateEl.classList && typeof stockRateEl.classList.toggle === "function") {
+        stockRateEl.classList.toggle("is-positive", invAvailPct >= 85 && invOut === 0);
+        stockRateEl.classList.toggle("is-alert", invOut > 0 || invAvailPct < 85);
+      }
+    }
+    const stockColEl = document.getElementById("repTickerStockCol");
+    if (stockColEl && stockColEl.classList && typeof stockColEl.classList.toggle === "function") {
+      stockColEl.classList.toggle("is-alert", invOut > 0);
+    }
+  },
+
+  renderReportsTrendCard(ctx) {
+    const svgEl = document.getElementById("repTrendChartSvg");
+    const tbodyEl = document.getElementById("repTrendTableBody");
+    const subEl = document.getElementById("repTrendSubtitle");
+    if (!svgEl && !tbodyEl) return;
+
+    const orders = Array.isArray(ctx.orders) ? ctx.orders : [];
+    const pad = (n) => String(n).padStart(2, "0");
+    const safeEsc = (s) => (typeof this.escapeLogHtml === "function" ? this.escapeLogHtml(s) : String(s || ""));
+
+    const getOrderDateObj = (ord) => {
+      const ts =
+        typeof this.getOrderTimestampMs === "function" ? this.getOrderTimestampMs(ord) : Number(ord && ord.timestampMs) || 0;
+      return ts > 0 ? new Date(ts) : null;
+    };
+
+    // Gom theo ngày nếu đang lọc 1 tháng cụ thể (hoặc tất cả đơn nằm gọn trong 1 tháng), ngược lại gom theo tháng
+    const monthKeysSeen = new Set();
+    orders.forEach((o) => {
+      const d = getOrderDateObj(o);
+      if (d) monthKeysSeen.add(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
+    });
+    const byDay = (ctx.periodVal && ctx.periodVal.startsWith("MONTH:")) || monthKeysSeen.size <= 1;
+    if (subEl) {
+      subEl.innerText = byDay ? "Theo ngày phát sinh" : "Theo tháng phát sinh";
+    }
+
+    const bucketMap = new Map();
+    orders.forEach((ord) => {
+      const d = getOrderDateObj(ord);
+      if (!d) return;
+      const sortKey = byDay
+        ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+        : `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+      const label = byDay
+        ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`
+        : `${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+      if (!bucketMap.has(sortKey)) {
+        bucketMap.set(sortKey, {
+          sortKey,
+          label,
+          totalCount: 0,
+          allocCount: 0,
+          riskCount: 0,
+          allocRev: 0,
+          riskRev: 0,
+          cumRev: 0
+        });
+      }
+      const b = bucketMap.get(sortKey);
+      const cls = this.classifyReportOrder(ord);
+      const rawVal = cls.qty * (Number(ord && ord.unitPrice) || 0);
+      b.totalCount += 1;
+      if (cls.isAllocated) {
+        b.allocCount += 1;
+        b.allocRev += cls.revenue;
+      } else {
+        b.riskCount += 1;
+        b.riskRev += rawVal;
+      }
+    });
+
+    const buckets = Array.from(bucketMap.values()).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+    let runningCum = 0;
+    buckets.forEach((b) => {
+      runningCum += b.allocRev;
+      b.cumRev = runningCum;
+    });
+
+    // 1. Vẽ chế độ Bảng số liệu theo mốc
+    if (tbodyEl) {
+      tbodyEl.textContent = "";
+      if (buckets.length === 0) {
+        tbodyEl.innerHTML = `<tr class="odoms-empty-row"><td colspan="6" class="odoms-empty-cell">Chưa có dữ liệu phát sinh trong kỳ đối chiếu này.</td></tr>`;
+      } else {
+        tbodyEl.innerHTML = buckets
+          .map(
+            (b) => `
+            <tr>
+              <td class="col-reptrend-period">${safeEsc(b.label)}</td>
+              <td class="col-reptrend-rec"><strong class="rep-num-strong">${b.totalCount.toLocaleString("vi-VN")} đơn</strong></td>
+              <td class="col-reptrend-alloc">${b.allocCount.toLocaleString("vi-VN")} đơn</td>
+              <td class="col-reptrend-risk">${b.riskCount.toLocaleString("vi-VN")} đơn</td>
+              <td class="col-reptrend-rev"><span class="rep-money-val">${b.allocRev.toLocaleString("vi-VN")} VND</span></td>
+              <td class="col-reptrend-cum"><span class="rep-money-val">${b.cumRev.toLocaleString("vi-VN")} VND</span></td>
+            </tr>
+          `
+          )
+          .join("");
+      }
+    }
+
+    // 2. Vẽ chế độ Biểu đồ SVG phong cách sàn giao dịch (trục VND mép phải + cột biến động + lũy kế + dải sản lượng đơn)
+    if (!svgEl) return;
+    if (buckets.length === 0) {
+      this._lastReportsTrendBuckets = [];
+      svgEl.setAttribute("viewBox", "0 0 780 220");
+      svgEl.innerHTML = `<text x="390" y="114" text-anchor="middle" class="rep-svg-empty">Chưa có dữ liệu biến động trong kỳ lọc hiện tại</text>`;
+      return;
+    }
+
+    const svgW = 780;
+    const svgH = 304;
+    svgEl.setAttribute("viewBox", `0 0 ${svgW} ${svgH}`);
+
+    const plotL = 16;
+    const plotR = 646;
+    const plotW = plotR - plotL;
+    const mainTop = 18;
+    const mainBot = 204;
+    const mainH = mainBot - mainTop;
+    const volTop = 220;
+    const volBot = 274;
+    const volH = volBot - volTop;
+
+    const maxValRaw = Math.max(
+      ...buckets.map((b) => Math.max(b.cumRev, b.allocRev, b.riskRev)),
+      1
+    );
+    const maxY = Math.ceil((maxValRaw * 1.1) / 1000000) * 1000000 || maxValRaw;
+    const maxVol = Math.max(...buckets.map((b) => b.totalCount), 1);
+    const avgPeriodRev = buckets.reduce((s, b) => s + b.allocRev, 0) / buckets.length;
+
+    const yForVal = (v) => Math.round(mainBot - (Math.max(0, v) / maxY) * mainH);
+    const stepX = plotW / buckets.length;
+    const pairW = Math.min(24, Math.max(6, Math.floor(stepX * 0.34)));
+
+    // Lưới ngang + nhãn trục phải VND đầy đủ
+    const gridLevels = 4;
+    let gridSvg = "";
+    for (let i = 0; i <= gridLevels; i++) {
+      const ratio = i / gridLevels;
+      const val = Math.round(maxY * (1 - ratio));
+      const y = Math.round(mainTop + ratio * mainH);
+      gridSvg += `<line x1="${plotL}" y1="${y}" x2="${plotR}" y2="${y}" class="rep-svg-grid" />`;
+      gridSvg += `<text x="${plotR + 8}" y="${y + 3}" text-anchor="start" class="rep-svg-axis">${val.toLocaleString("vi-VN")} VND</text>`;
+    }
+
+    // Lưới dọc mảnh + tính tọa độ từng mốc
+    let barsSvg = "";
+    let volSvg = "";
+    let xLabelsSvg = "";
+    let hitSvg = "";
+    const linePts = [];
+    const labelStride = buckets.length > 10 ? Math.ceil(buckets.length / 8) : 1;
+
+    buckets.forEach((b, idx) => {
+      const cx = Math.round(plotL + (idx + 0.5) * stepX);
+      const cy = yForVal(b.cumRev);
+      b.cx = cx;
+      b.cy = cy;
+      linePts.push(`${cx},${cy}`);
+
+      gridSvg += `<line x1="${cx}" y1="${mainTop}" x2="${cx}" y2="${volBot}" class="rep-svg-grid" opacity="0.55" />`;
+
+      // Cột xanh ngọc (Đã giữ) & cột đỏ (Chờ / Thiếu / Hủy)
+      const allocH = b.allocRev > 0 ? Math.max(4, mainBot - yForVal(b.allocRev)) : 0;
+      const riskH = b.riskRev > 0 ? Math.max(4, mainBot - yForVal(b.riskRev)) : 0;
+      if (allocH > 0) {
+        const bx = riskH > 0 ? cx - pairW - 1 : cx - Math.round(pairW / 2);
+        barsSvg += `<rect x="${bx}" y="${mainBot - allocH}" width="${pairW}" height="${allocH}" class="rep-svg-bar-emerald" />`;
+      }
+      if (riskH > 0) {
+        const rx = allocH > 0 ? cx + 1 : cx - Math.round(pairW / 2);
+        barsSvg += `<rect x="${rx}" y="${mainBot - riskH}" width="${pairW}" height="${riskH}" class="rep-svg-bar-danger" />`;
+      }
+
+      // Dải cột sản lượng đơn bên dưới
+      const vH = b.totalCount > 0 ? Math.max(4, Math.round((b.totalCount / maxVol) * volH)) : 0;
+      const vW = Math.min(28, Math.max(8, Math.floor(stepX * 0.48)));
+      if (vH > 0) {
+        volSvg += `<rect x="${cx - Math.round(vW / 2)}" y="${volBot - vH}" width="${vW}" height="${vH}" class="rep-svg-vol-bar" />`;
+      }
+
+      if (idx % labelStride === 0 || idx === buckets.length - 1) {
+        xLabelsSvg += `<text x="${cx}" y="${svgH - 8}" text-anchor="middle" class="rep-svg-axis">${safeEsc(b.label)}</text>`;
+      }
+
+      const hitX = Math.round(plotL + idx * stepX);
+      const hitW = Math.ceil(stepX);
+      hitSvg += `<rect x="${hitX}" y="${mainTop}" width="${hitW}" height="${volBot - mainTop}" class="rep-svg-hit" onmouseenter="AppUI.showReportsTrendCrosshair(${idx}, event)" onmousemove="AppUI.moveReportsTrendCrosshair(event)" onmouseleave="AppUI.hideReportsTrendCrosshair()" />`;
+    });
+
+    this._lastReportsTrendBuckets = buckets;
+
+    // Đường trung bình phiên/kỳ nét đứt ngang
+    const avgY = yForVal(avgPeriodRev);
+    const avgSvg = `
+      <line x1="${plotL}" y1="${avgY}" x2="${plotR}" y2="${avgY}" class="rep-svg-avg-line" />
+      <text x="${plotL + 6}" y="${Math.max(mainTop + 11, avgY - 4)}" text-anchor="start" class="rep-svg-avg-lbl">Bình quân kỳ: ${Math.round(avgPeriodRev).toLocaleString("vi-VN")} VND</text>
+    `;
+
+    // Đường xu hướng lũy kế xanh dương + điểm nút + hộp giá chốt phiên trên trục phải
+    const lastB = buckets[buckets.length - 1];
+    const lastTagY = Math.min(mainBot - 10, Math.max(mainTop + 10, lastB.cy));
+    const trendLineSvg = `
+      <polyline points="${linePts.join(" ")}" class="rep-svg-trend-line" />
+      ${buckets.map((b) => `<rect x="${b.cx - 3}" y="${b.cy - 3}" width="6" height="6" class="rep-svg-trend-dot" />`).join("")}
+      <g class="rep-svg-last-tag">
+        <rect x="${plotR + 2}" y="${lastTagY - 10}" width="${svgW - plotR - 4}" height="20" class="rep-svg-last-tag-bg" />
+        <text x="${plotR + 7}" y="${lastTagY + 3.5}" text-anchor="start" class="rep-svg-last-tag-txt">${lastB.cumRev.toLocaleString("vi-VN")} VND</text>
+      </g>
+    `;
+
+    // Đường chia trục phải & dải sản lượng đơn
+    const frameSvg = `
+      <line x1="${plotR}" y1="${mainTop}" x2="${plotR}" y2="${volBot}" class="rep-svg-axis-line" />
+      <line x1="${plotL}" y1="${mainBot}" x2="${plotR}" y2="${mainBot}" class="rep-svg-axis-line" />
+      <line x1="${plotL}" y1="${volBot}" x2="${plotR}" y2="${volBot}" class="rep-svg-axis-line" />
+      <text x="${plotR + 8}" y="${volTop + 12}" text-anchor="start" class="rep-svg-axis">Sản lượng (đơn)</text>
+      <text x="${plotR + 8}" y="${volBot - 2}" text-anchor="start" class="rep-svg-axis">Cao nhất: ${maxVol.toLocaleString("vi-VN")} đơn</text>
+    `;
+
+    const crosshairSvg = `
+      <line id="repTrendCrossV" x1="0" y1="${mainTop}" x2="0" y2="${volBot}" class="rep-svg-crosshair" opacity="0" />
+      <line id="repTrendCrossH" x1="${plotL}" y1="0" x2="${plotR}" y2="0" class="rep-svg-crosshair" opacity="0" />
+    `;
+
+    svgEl.innerHTML = gridSvg + barsSvg + volSvg + avgSvg + trendLineSvg + frameSvg + xLabelsSvg + crosshairSvg + hitSvg;
+  },
+
+  renderReportsCategoryCashCard(ctx) {
+    const fmtPct = (v) =>
+      typeof this.formatRevPercentVi === "function" ? this.formatRevPercentVi(v) : Number(v || 0).toFixed(1).replace(".", ",");
+    const safeEsc = (s) => (typeof this.escapeLogHtml === "function" ? this.escapeLogHtml(s) : String(s || ""));
+    const setTxt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = val;
+    };
+    const setHtml = (id, html) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    };
+
+    // 1. Gom tồn kho theo 5 danh mục
+    const catMap = new Map();
+    (ctx.inventory || []).forEach((item) => {
+      if (!item) return;
+      const catName = String(item.category || "Thời trang").trim();
+      const phys = Math.max(0, Number(item.effectivePhysicalStock ?? item.physicalStock) || 0);
+      const resv = Math.max(0, Number(item.effectiveReservedStock ?? item.reservedStock) || 0);
+      const avail =
+        typeof this.getSkuAvailableStock === "function"
+          ? this.getSkuAvailableStock(item)
+          : Math.max(0, phys - resv);
+      if (!catMap.has(catName)) {
+        catMap.set(catName, { label: catName, phys: 0, avail: 0 });
+      }
+      const entry = catMap.get(catName);
+      entry.phys += phys;
+      entry.avail += avail;
+    });
+
+    const catRows = Array.from(catMap.values()).map((c) => {
+      const shortCat = c.label.replace(/^Phụ kiện thời trang$/i, "Phụ kiện");
+      const pct = c.phys > 0 ? (c.avail / c.phys) * 100 : 0;
+      return {
+        fullLabel: c.label,
+        label: shortCat,
+        phys: c.phys,
+        avail: c.avail,
+        pct,
+        belowThreshold: pct < 85
+      };
+    });
+
+    // 1a. Biểu đồ 5 danh mục + Đường ngưỡng 85% hổ phách (#repCategoryCompareSvg)
+    const catSvg = document.getElementById("repCategoryCompareSvg");
+    if (catSvg) {
+      if (catRows.length === 0) {
+        catSvg.setAttribute("viewBox", "0 0 430 110");
+        catSvg.innerHTML = `<text x="215" y="58" text-anchor="middle" class="rep-svg-empty">Chưa có dữ liệu tồn kho danh mục</text>`;
+      } else {
+        const labelX = 74;
+        const barX = 82;
+        const barMaxW = 224;
+        const valX = 424;
+        const rowH = 33;
+        const topPad = 24;
+        const bottomPad = 10;
+        const totalH = topPad + catRows.length * rowH + bottomPad;
+        const threshX = Math.round(barX + 0.85 * barMaxW);
+        catSvg.setAttribute("viewBox", `0 0 430 ${totalH}`);
+
+        const rowsSvg = catRows
+          .map((r, idx) => {
+            const y0 = topPad + idx * rowH + 6;
+            const fillW = r.phys > 0 ? Math.max(4, Math.round((Math.min(100, r.pct) / 100) * barMaxW)) : 0;
+            const barCls = r.belowThreshold ? "rep-svg-bar-danger" : "rep-svg-bar-emerald";
+            const statTxt = `${r.avail}/${r.phys} · ${fmtPct(r.pct)}%`;
+            const tip = `${r.fullLabel}: Có thể bán ${r.avail} / Tổng tồn kho ${r.phys} SP (${fmtPct(r.pct)}%)`;
+            return `
+              <g class="rep-svg-row">
+                <title>${safeEsc(tip)}</title>
+                <text x="${labelX}" y="${y0 + 11}" text-anchor="end" class="rep-svg-label">${safeEsc(r.label)}</text>
+                <rect x="${barX}" y="${y0}" width="${barMaxW}" height="14" class="rep-svg-track" />
+                ${fillW > 0 ? `<rect x="${barX}" y="${y0}" width="${fillW}" height="14" class="${barCls}" />` : ""}
+                <text x="${valX}" y="${y0 + 11}" text-anchor="end" class="rep-svg-val">${safeEsc(statTxt)}</text>
+              </g>
+            `;
+          })
+          .join("");
+
+        const thresholdSvg = `
+          <line x1="${threshX}" y1="${topPad - 4}" x2="${threshX}" y2="${totalH - bottomPad + 2}" class="rep-svg-threshold-line" />
+          <text x="${threshX}" y="14" text-anchor="middle" class="rep-svg-threshold-lbl">Ngưỡng 85%</text>
+        `;
+        catSvg.innerHTML = rowsSvg + thresholdSvg;
+      }
+    }
+
+    // 1b. Bảng tóm tắt 5 danh mục (#repCategoryTableBody)
+    const catTbody = document.getElementById("repCategoryTableBody");
+    if (catTbody) {
+      catTbody.textContent = "";
+      catTbody.innerHTML = catRows
+        .map((r) => {
+          const badgeTone = r.belowThreshold ? "is-error" : "is-success";
+          return `
+            <tr>
+              <td class="col-repcat-name">${safeEsc(r.label)}</td>
+              <td class="col-repcat-qty">${r.avail.toLocaleString("vi-VN")} / ${r.phys.toLocaleString("vi-VN")} SP</td>
+              <td class="col-repcat-rate"><span class="odoms-flat-badge ${badgeTone}">${fmtPct(r.pct)}%</span></td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    // 2. Cơ cấu dòng tiền & Tiến độ giao vận (Biểu đồ thanh ngang + Bảng 4 dòng)
+    const revTotal = Math.max(0, Number(ctx.totals.revenue) || 0);
+    const codTotal = Math.max(0, Number(ctx.totals.codTotal) || 0);
+    const prepaidTotal = Math.max(0, revTotal - codTotal);
+    const cashDenom = prepaidTotal + codTotal;
+    const prepaidPct = cashDenom > 0 ? (prepaidTotal / cashDenom) * 100 : 0;
+    const codPct = cashDenom > 0 ? (codTotal / cashDenom) * 100 : 0;
+
+    const shipTotal = Math.max(0, Number(ctx.totals.shipments) || 0);
+    const shipDelivered = Math.max(0, Number(ctx.totals.deliveredShipments) || 0);
+    const shipInProgress = Math.max(0, shipTotal - shipDelivered);
+    const shipDelivPct = shipTotal > 0 ? (shipDelivered / shipTotal) * 100 : 0;
+    const shipProgPct = shipTotal > 0 ? (shipInProgress / shipTotal) * 100 : 0;
+
+    setTxt("repCashTotalLabel", `${revTotal.toLocaleString("vi-VN")} VND`);
+    setHtml(
+      "repCashflowBarWrap",
+      `<div class="rep-cash-bar-track" aria-label="Thanh cơ cấu dòng tiền 100 phần trăm">` +
+        (prepaidPct > 0 ? `<span class="rep-cash-bar-seg is-primary" style="width:${prepaidPct.toFixed(2)}%;"></span>` : "") +
+        (codPct > 0 ? `<span class="rep-cash-bar-seg is-amber" style="width:${codPct.toFixed(2)}%;"></span>` : "") +
+        `</div>`
+    );
+    setHtml(
+      "repCashflowBreakdown",
+      `
+        <div class="rep-cash-item">
+          <span class="rep-cash-item-left">
+            <span class="rep-chart-sq is-primary" aria-hidden="true"></span>
+            <span>Đã thanh toán trước</span>
+          </span>
+          <span class="rep-cash-item-right">
+            <span>${prepaidTotal.toLocaleString("vi-VN")} VND</span>
+            <span class="rep-cash-item-pct">· ${fmtPct(prepaidPct)}%</span>
+          </span>
+        </div>
+        <div class="rep-cash-item">
+          <span class="rep-cash-item-left">
+            <span class="rep-chart-sq is-amber" aria-hidden="true"></span>
+            <span>Thu hộ vận đơn</span>
+          </span>
+          <span class="rep-cash-item-right">
+            <span>${codTotal.toLocaleString("vi-VN")} VND</span>
+            <span class="rep-cash-item-pct">· ${fmtPct(codPct)}%</span>
+          </span>
+        </div>
+      `
+    );
+
+    setTxt("repShipTotalLabel", `${shipTotal.toLocaleString("vi-VN")} vận đơn`);
+    setHtml(
+      "repShipmentBarWrap",
+      `<div class="rep-cash-bar-track" aria-label="Thanh tiến độ giao vận đơn">` +
+        (shipDelivPct > 0 ? `<span class="rep-cash-bar-seg is-emerald" style="width:${shipDelivPct.toFixed(2)}%;"></span>` : "") +
+        (shipProgPct > 0 ? `<span class="rep-cash-bar-seg is-primary" style="width:${shipProgPct.toFixed(2)}%;"></span>` : "") +
+        `</div>`
+    );
+    setHtml(
+      "repShipmentBreakdown",
+      `
+        <div class="rep-cash-item">
+          <span class="rep-cash-item-left">
+            <span class="rep-chart-sq is-emerald" aria-hidden="true"></span>
+            <span>Đã giao thành công</span>
+          </span>
+          <span class="rep-cash-item-right">
+            <span>${shipDelivered.toLocaleString("vi-VN")} / ${shipTotal.toLocaleString("vi-VN")} vận đơn</span>
+            <span class="rep-cash-item-pct">· ${fmtPct(shipDelivPct)}%</span>
+          </span>
+        </div>
+        <div class="rep-cash-item">
+          <span class="rep-cash-item-left">
+            <span class="rep-chart-sq is-primary" aria-hidden="true"></span>
+            <span>Đang giao / Chờ giao</span>
+          </span>
+          <span class="rep-cash-item-right">
+            <span>${shipInProgress.toLocaleString("vi-VN")} / ${shipTotal.toLocaleString("vi-VN")} vận đơn</span>
+            <span class="rep-cash-item-pct">· ${fmtPct(shipProgPct)}%</span>
+          </span>
+        </div>
+      `
+    );
+
+    const cashTbody = document.getElementById("repCashflowTableBody");
+    if (cashTbody) {
+      cashTbody.textContent = "";
+      cashTbody.innerHTML = `
+        <tr>
+          <td class="col-repcash-metric">Tổng giá trị đơn đã giữ</td>
+          <td class="col-repcash-val"><span class="rep-money-val">${revTotal.toLocaleString("vi-VN")} VND</span></td>
+        </tr>
+        <tr>
+          <td class="col-repcash-metric">Đã thanh toán trước (${fmtPct(prepaidPct)}%)</td>
+          <td class="col-repcash-val"><span class="rep-money-val">${prepaidTotal.toLocaleString("vi-VN")} VND</span></td>
+        </tr>
+        <tr>
+          <td class="col-repcash-metric">Thu hộ vận đơn (${fmtPct(codPct)}%)</td>
+          <td class="col-repcash-val"><span class="rep-money-val">${codTotal.toLocaleString("vi-VN")} VND</span></td>
+        </tr>
+        <tr>
+          <td class="col-repcash-metric">Tiến độ vận đơn đã giao</td>
+          <td class="col-repcash-val"><strong class="rep-num-strong">${shipDelivered.toLocaleString("vi-VN")} / ${shipTotal.toLocaleString("vi-VN")} (${fmtPct(shipDelivPct)}%)</strong></td>
+        </tr>
+      `;
+    }
+  },
+
+  renderReportsInvRankChart(filteredInv) {
+    const svgEl = document.getElementById("repInvRankChartSvg");
+    const sumEl = document.getElementById("repInvChartSummary");
+    if (!svgEl && !sumEl) return;
+
+    const list = Array.isArray(filteredInv) ? filteredInv : [];
+    const safeEsc = (s) => (typeof this.escapeLogHtml === "function" ? this.escapeLogHtml(s) : String(s || ""));
+
+    const enriched = list.map((item) => {
+      const phys = Math.max(0, Number(item.effectivePhysicalStock ?? item.physicalStock) || 0);
+      const resv = Math.max(0, Number(item.effectiveReservedStock ?? item.reservedStock) || 0);
+      const avail =
+        typeof this.getSkuAvailableStock === "function"
+          ? this.getSkuAvailableStock(item)
+          : Math.max(0, phys - resv);
+      const unitPrice = Number(item.unitPrice ?? item.price ?? 0) || 0;
+      const stockVal = phys * unitPrice;
+      const statusCls = avail === 0 ? "rep-svg-bar-danger" : avail <= 10 ? "rep-svg-bar-amber" : "rep-svg-bar-primary";
+      const statusText = avail === 0 ? "Hết hàng" : avail <= 10 ? "Sắp hết" : "Ổn định";
+      return {
+        sku: String(item.sku || ""),
+        name: String(item.name || item.sku || ""),
+        phys,
+        avail,
+        stockVal,
+        statusCls,
+        statusText
+      };
+    });
+
+    const totalStockVal = enriched.reduce((s, r) => s + r.stockVal, 0);
+    const totalAvail = enriched.reduce((s, r) => s + r.avail, 0);
+    if (sumEl) {
+      sumEl.innerHTML =
+        `<strong>${enriched.length.toLocaleString("vi-VN")}</strong> mặt hàng phù hợp · ` +
+        `Có thể bán: <strong>${totalAvail.toLocaleString("vi-VN")} SP</strong> · ` +
+        `Tổng giá trị tồn kho: <strong>${totalStockVal.toLocaleString("vi-VN")} VND</strong>`;
+    }
+
+    if (!svgEl) return;
+    const ranked = [...enriched].sort((a, b) => b.stockVal - a.stockVal).slice(0, 10);
+    if (ranked.length === 0) {
+      svgEl.setAttribute("viewBox", "0 0 700 120");
+      svgEl.innerHTML = `<text x="350" y="64" text-anchor="middle" class="rep-svg-empty">Không có mặt hàng nào phù hợp bộ lọc hiện tại</text>`;
+      return;
+    }
+
+    const maxVal = Math.max(...ranked.map((r) => r.stockVal), 1);
+    const labelX = 248;
+    const barX = 258;
+    const barMaxW = 294;
+    const valX = 692;
+    const rowH = 30;
+    const topPad = 12;
+    const totalH = topPad * 2 + ranked.length * rowH;
+    svgEl.setAttribute("viewBox", `0 0 700 ${totalH}`);
+
+    svgEl.innerHTML = ranked
+      .map((r, idx) => {
+        const y0 = topPad + idx * rowH + 6;
+        const fillW = r.stockVal > 0 ? Math.max(4, Math.round((r.stockVal / maxVal) * barMaxW)) : 0;
+        const shortName = r.name.length > 34 ? `${r.name.slice(0, 33).trim()}…` : r.name;
+        const valTxt = `${r.stockVal.toLocaleString("vi-VN")} VND`;
+        const tip = `${r.name} (${r.sku}) · Giá trị tồn kho: ${valTxt} · Có thể bán: ${r.avail}/${r.phys} SP (${r.statusText})`;
+        return `
+          <g class="rep-svg-row">
+            <title>${safeEsc(tip)}</title>
+            <text x="${labelX}" y="${y0 + 11}" text-anchor="end" class="rep-svg-label">${safeEsc(shortName)}</text>
+            <rect x="${barX}" y="${y0}" width="${barMaxW}" height="14" class="rep-svg-track" />
+            ${fillW > 0 ? `<rect x="${barX}" y="${y0}" width="${fillW}" height="14" class="${r.statusCls}" />` : ""}
+            <text x="${valX}" y="${y0 + 11}" text-anchor="end" class="rep-svg-val">${safeEsc(valTxt)}</text>
+          </g>
+        `;
+      })
+      .join("");
+  },
+
   renderReportsSummary() {
     this.ensureSingleReportsDomStructure();
+    this.bindReportsPrintHooks();
     const tbody = document.getElementById("channelReportTableBody");
     const tfoot = document.getElementById("channelReportTableFoot");
     if (!tbody && !document.getElementById("repKpiTotalOrders")) return;
 
     const ctx = this.getReportsActiveFilterContext();
     this._lastReportsContext = ctx;
+    this.syncReportsCardModesUI();
+    this.syncReportsPrintMetadata(ctx);
 
     // 1. Mốc giờ đồng bộ chuẩn trang Cài đặt (Cập nhật: HH:MM:SS DD.MM.YYYY)
     const tsEl = document.getElementById("repSyncTimestamp");
@@ -9298,39 +11753,15 @@ handleResetPassword(username) {
       tsEl.title = formattedTs;
     }
 
-    // 2. Dải 4 thẻ chỉ số tổng hợp
-    const setTxt = (id, val) => {
-      const el = document.getElementById(id);
-      if (el) el.innerText = val;
-    };
+    // 2. Tầng 2 — Dải Chỉ số Kiểu Bảng Điện tử gọn 1 hàng
+    this.renderReportsTickerStrip(ctx);
+
+    // 3. Thẻ 1 (66% Trái) — Biến động đối chiếu (Biểu đồ + Bảng)
+    this.renderReportsTrendCard(ctx);
+
+    // 4. Thẻ 2 (34% Phải) — Đối chiếu 5 kênh (Bảng độ sâu 4 cột + Biểu đồ 5 kênh & cầu biến động)
     const fmtPct = (v) =>
       typeof this.formatRevPercentVi === "function" ? this.formatRevPercentVi(v) : Number(v || 0).toFixed(1).replace(".", ",");
-
-    setTxt("repKpiTotalOrders", `${ctx.totals.received.toLocaleString("vi-VN")} đơn`);
-    setTxt(
-      "repKpiTotalOrdersSub",
-      `${ctx.totals.allocated.toLocaleString("vi-VN")} đã giữ · Tỷ lệ ${fmtPct(ctx.totals.holdRate)}%`
-    );
-
-    setTxt("repKpiAllocatedRevenue", `${ctx.totals.revenue.toLocaleString("vi-VN")} VND`);
-    setTxt(
-      "repKpiAllocatedRevenueSub",
-      `Trên ${ctx.totals.allocated.toLocaleString("vi-VN")} đơn · ${ctx.totals.allocatedUnits.toLocaleString("vi-VN")} SP`
-    );
-
-    setTxt("repKpiShipments", `${ctx.totals.shipments.toLocaleString("vi-VN")} vận đơn`);
-    setTxt(
-      "repKpiShipmentsSub",
-      `${ctx.totals.deliveredShipments.toLocaleString("vi-VN")} đã giao · Thu hộ: ${ctx.totals.codTotal.toLocaleString("vi-VN")} VND`
-    );
-
-    setTxt("repKpiAvailableStock", `${ctx.invTotals.availableStock.toLocaleString("vi-VN")} SP`);
-    setTxt(
-      "repKpiAvailableStockSub",
-      `${ctx.invTotals.skuCount.toLocaleString("vi-VN")} mặt hàng · ${ctx.invTotals.outOfStockCount.toLocaleString("vi-VN")} hết hàng`
-    );
-
-    // 3. Bảng 1 — Đối chiếu hiệu suất theo 5 kênh (chỉ 1 cột màu nhấn duy nhất: Tỷ lệ giữ hàng)
     const buildRateBadge = (receivedCount, rateNum) => {
       if (receivedCount <= 0) {
         return `<span class="odoms-flat-badge is-neutral">—</span>`;
@@ -9338,28 +11769,34 @@ handleResetPassword(username) {
       const tone = rateNum >= 90 ? "is-success" : rateNum >= 80 ? "is-info" : "is-warning";
       return `<span class="odoms-flat-badge ${tone}">${fmtPct(rateNum)}%</span>`;
     };
+    const maxChRev = Math.max(...ctx.channelRows.map((r) => Number(r.revenue) || 0), 1);
 
     if (tbody) {
       tbody.textContent = "";
       tbody.innerHTML = ctx.channelRows
-        .map(
-          (row) => `
-          <tr>
+        .map((row) => {
+          const depthPct = row.revenue > 0 ? Math.min(100, Math.max(6, Math.round((row.revenue / maxChRev) * 100))) : 0;
+          return `
+          <tr
+            class="rep-depth-row"
+            style="--rep-depth-pct:${depthPct}%;"
+            data-rep-ch="${row.key}"
+            onmouseenter="AppUI.showReportsChannelPopover('${row.key}', event)"
+            onmousemove="AppUI.moveReportsChannelPopover(event)"
+            onmouseleave="AppUI.hideReportsChannelPopover()"
+          >
             <td class="col-rep-ch">
               <span class="rep-ch-cell">
                 <span class="rep-ch-vbar" style="background:${row.color};" aria-hidden="true"></span>
                 <span class="rep-ch-name">${row.name}</span>
               </span>
             </td>
-            <td class="col-rep-rec"><strong class="rep-num-strong">${row.received.toLocaleString("vi-VN")} đơn</strong></td>
-            <td class="col-rep-alloc">${row.allocated.toLocaleString("vi-VN")} đơn</td>
-            <td class="col-rep-wait">${row.waiting.toLocaleString("vi-VN")} đơn</td>
-            <td class="col-rep-cancel">${row.cancelled.toLocaleString("vi-VN")} đơn</td>
+            <td class="col-rep-ratio"><strong class="rep-num-strong">${row.allocated.toLocaleString("vi-VN")}/${row.received.toLocaleString("vi-VN")}</strong></td>
             <td class="col-rep-rev"><span class="rep-money-val">${row.revenue.toLocaleString("vi-VN")} VND</span></td>
             <td class="col-rep-rate">${buildRateBadge(row.received, row.holdRate)}</td>
           </tr>
-        `
-        )
+        `;
+        })
         .join("");
     }
 
@@ -9368,75 +11805,33 @@ handleResetPassword(username) {
       tfoot.innerHTML = `
         <tr>
           <td class="col-rep-ch">TỔNG CỘNG</td>
-          <td class="col-rep-rec">${ctx.totals.received.toLocaleString("vi-VN")} đơn</td>
-          <td class="col-rep-alloc">${ctx.totals.allocated.toLocaleString("vi-VN")} đơn</td>
-          <td class="col-rep-wait">${ctx.totals.waiting.toLocaleString("vi-VN")} đơn</td>
-          <td class="col-rep-cancel">${ctx.totals.cancelled.toLocaleString("vi-VN")} đơn</td>
+          <td class="col-rep-ratio">${ctx.totals.allocated.toLocaleString("vi-VN")}/${ctx.totals.received.toLocaleString("vi-VN")}</td>
           <td class="col-rep-rev">${ctx.totals.revenue.toLocaleString("vi-VN")} VND</td>
           <td class="col-rep-rate">${buildRateBadge(ctx.totals.received, ctx.totals.holdRate)}</td>
         </tr>
       `;
     }
 
-    // 3.5. Biểu đồ đối chiếu gọn nhẹ phẳng 0px (thuần SVG)
     this.renderReportsCompareCharts(ctx);
 
-    // 4. Bảng 2 — Tồn kho & Giá trị (phân trang 10 dòng / trang)
+    // 5. Thẻ 3 (36% Trái) — Danh mục & Thu hộ (Biểu đồ ngưỡng 85% + Cơ cấu dòng tiền & Bảng)
+    this.renderReportsCategoryCashCard(ctx);
+
+    // 6. Thẻ 4 (64% Phải) — Tồn kho & Giá trị (Bảng 6 cột + Biểu đồ xếp hạng giá trị tồn kho)
     this.renderReportsInventoryTable(ctx.inventory);
   },
 
   renderReportsCompareCharts(precomputedCtx) {
     const chSvg = document.getElementById("repChannelCompareSvg");
-    const catSvg = document.getElementById("repCategoryCompareSvg");
-    if (!chSvg && !catSvg) return;
+    const bridgeSvg = document.getElementById("repChannelBridgeSvg");
+    if (!chSvg && !bridgeSvg) return;
 
     const ctx = precomputedCtx || this._lastReportsContext || this.getReportsActiveFilterContext();
     const safeEsc = (s) => (typeof this.escapeLogHtml === "function" ? this.escapeLogHtml(s) : String(s || ""));
     const fmtPct = (v) =>
       typeof this.formatRevPercentVi === "function" ? this.formatRevPercentVi(v) : Number(v || 0).toFixed(1).replace(".", ",");
 
-    const renderHorizontalBars = (svgEl, rows, emptyMsg) => {
-      if (!svgEl) return;
-      if (!rows || rows.length === 0) {
-        svgEl.innerHTML = `<text x="230" y="92" text-anchor="middle" class="rep-svg-empty">${safeEsc(emptyMsg)}</text>`;
-        return;
-      }
-
-      const maxVal = Math.max(...rows.map((r) => Math.max(r.primaryVal, r.secondaryVal)), 1);
-      const labelX = 114;
-      const barX = 122;
-      const barMaxW = 216;
-      const valX = 454;
-      const rowH = 32;
-      const topPad = 10;
-      const totalH = Math.max(88, topPad * 2 + rows.length * rowH);
-      svgEl.setAttribute("viewBox", `0 0 460 ${totalH}`);
-
-      svgEl.innerHTML = rows
-        .map((r, idx) => {
-          const y0 = topPad + idx * rowH;
-          const w1 = r.primaryVal > 0 ? Math.max(4, Math.round((r.primaryVal / maxVal) * barMaxW)) : 0;
-          const w2 = r.secondaryVal > 0 ? Math.max(4, Math.round((r.secondaryVal / maxVal) * barMaxW)) : 0;
-          const safeLbl = safeEsc(r.label);
-          const safeStat = safeEsc(r.statText);
-          const safeTip = safeEsc(r.tooltip);
-
-          return `
-            <g class="rep-svg-row">
-              <title>${safeTip}</title>
-              <text x="${labelX}" y="${y0 + 18}" text-anchor="end" class="rep-svg-label">${safeLbl}</text>
-              <rect x="${barX}" y="${y0 + 5}" width="${barMaxW}" height="7" class="rep-svg-track" />
-              <rect x="${barX}" y="${y0 + 15}" width="${barMaxW}" height="7" class="rep-svg-track" />
-              ${w1 > 0 ? `<rect x="${barX}" y="${y0 + 5}" width="${w1}" height="7" class="rep-svg-bar-primary" />` : ""}
-              ${w2 > 0 ? `<rect x="${barX}" y="${y0 + 15}" width="${w2}" height="7" class="rep-svg-bar-emerald" />` : ""}
-              <text x="${valX}" y="${y0 + 18}" text-anchor="end" class="rep-svg-val">${safeStat}</text>
-            </g>
-          `;
-        })
-        .join("");
-    };
-
-    // 1. Trái: Đơn tiếp nhận & Đã giữ theo 5 kênh
+    // 1. Thẻ 2 (Biểu đồ trên): Thanh ngang đôi 5 kênh
     if (chSvg) {
       const chRows = (ctx.channelRows || []).map((r) => ({
         label: r.name,
@@ -9445,40 +11840,128 @@ handleResetPassword(username) {
         statText: r.received > 0 ? `${r.allocated}/${r.received} · ${fmtPct(r.holdRate)}%` : "0/0 · —",
         tooltip: `${r.name}: Tiếp nhận ${r.received} đơn · Đã giữ ${r.allocated} đơn (${fmtPct(r.holdRate)}%)`
       }));
-      renderHorizontalBars(chSvg, chRows, "Chưa có dữ liệu đối chiếu kênh");
+
+      if (chRows.length === 0) {
+        chSvg.setAttribute("viewBox", "0 0 420 110");
+        chSvg.innerHTML = `<text x="210" y="58" text-anchor="middle" class="rep-svg-empty">Chưa có dữ liệu đối chiếu kênh</text>`;
+      } else {
+        const maxVal = Math.max(...chRows.map((r) => Math.max(r.primaryVal, r.secondaryVal)), 1);
+        const labelX = 96;
+        const barX = 104;
+        const barMaxW = 200;
+        const valX = 414;
+        const rowH = 31;
+        const topPad = 8;
+        const totalH = Math.max(88, topPad * 2 + chRows.length * rowH);
+        chSvg.setAttribute("viewBox", `0 0 420 ${totalH}`);
+
+        chSvg.innerHTML = chRows
+          .map((r, idx) => {
+            const y0 = topPad + idx * rowH;
+            const w1 = r.primaryVal > 0 ? Math.max(4, Math.round((r.primaryVal / maxVal) * barMaxW)) : 0;
+            const w2 = r.secondaryVal > 0 ? Math.max(4, Math.round((r.secondaryVal / maxVal) * barMaxW)) : 0;
+            return `
+              <g class="rep-svg-row">
+                <title>${safeEsc(r.tooltip)}</title>
+                <text x="${labelX}" y="${y0 + 18}" text-anchor="end" class="rep-svg-label">${safeEsc(r.label)}</text>
+                <rect x="${barX}" y="${y0 + 5}" width="${barMaxW}" height="7" class="rep-svg-track" />
+                <rect x="${barX}" y="${y0 + 15}" width="${barMaxW}" height="7" class="rep-svg-track" />
+                ${w1 > 0 ? `<rect x="${barX}" y="${y0 + 5}" width="${w1}" height="7" class="rep-svg-bar-primary" />` : ""}
+                ${w2 > 0 ? `<rect x="${barX}" y="${y0 + 15}" width="${w2}" height="7" class="rep-svg-bar-emerald" />` : ""}
+                <text x="${valX}" y="${y0 + 18}" text-anchor="end" class="rep-svg-val">${safeEsc(r.statText)}</text>
+              </g>
+            `;
+          })
+          .join("");
+      }
     }
 
-    // 2. Phải: Tồn kho & Bán được theo danh mục
-    if (catSvg) {
-      const catMap = new Map();
-      (ctx.inventory || []).forEach((item) => {
-        if (!item) return;
-        const catName = String(item.category || "Thời trang").trim();
-        const phys = Math.max(0, Number(item.effectivePhysicalStock ?? item.physicalStock) || 0);
-        const resv = Math.max(0, Number(item.effectiveReservedStock ?? item.reservedStock) || 0);
-        const avail =
-          typeof this.getSkuAvailableStock === "function"
-            ? this.getSkuAvailableStock(item)
-            : Math.max(0, phys - resv);
-        if (!catMap.has(catName)) {
-          catMap.set(catName, { label: catName, phys: 0, avail: 0 });
-        }
-        const entry = catMap.get(catName);
-        entry.phys += phys;
-        entry.avail += avail;
-      });
-      const catRows = Array.from(catMap.values()).map((c) => {
-        const shortCat = c.label.replace(/^Phụ kiện thời trang$/i, "Phụ kiện");
-        const pct = c.phys > 0 ? (c.avail / c.phys) * 100 : 0;
-        return {
-          label: shortCat,
-          primaryVal: c.phys,
-          secondaryVal: c.avail,
-          statText: `${c.avail}/${c.phys} · ${fmtPct(pct)}%`,
-          tooltip: `${c.label}: Tồn kho ${c.phys} SP · Bán được ${c.avail} SP (${fmtPct(pct)}%)`
-        };
-      });
-      renderHorizontalBars(catSvg, catRows, "Chưa có dữ liệu tồn kho danh mục");
+    // 2. Thẻ 2 (Biểu đồ dưới): Cầu biến động 4 bước (Tiếp nhận → Chờ/Thiếu → Đã hủy → Đã giữ)
+    if (bridgeSvg) {
+      const rec = Math.max(0, Number(ctx.totals.received) || 0);
+      const wait = Math.max(0, Number(ctx.totals.waiting) || 0);
+      const cancel = Math.max(0, Number(ctx.totals.cancelled) || 0);
+      const alloc = Math.max(0, Number(ctx.totals.allocated) || 0);
+
+      if (rec <= 0) {
+        bridgeSvg.setAttribute("viewBox", "0 0 420 110");
+        bridgeSvg.innerHTML = `<text x="210" y="58" text-anchor="middle" class="rep-svg-empty">Chưa có đơn hàng phát sinh trong kỳ lọc</text>`;
+      } else {
+        const labelX = 86;
+        const barX = 94;
+        const barMaxW = 196;
+        const valX = 414;
+        const rowH = 34;
+        const topPad = 10;
+        const totalH = topPad * 2 + 4 * rowH;
+        bridgeSvg.setAttribute("viewBox", `0 0 420 ${totalH}`);
+
+        const px = (val) => Math.round((val / rec) * barMaxW);
+        const afterWait = Math.max(0, rec - wait);
+        const afterCancel = Math.max(0, afterWait - cancel);
+        const steps = [
+          {
+            label: "Tiếp nhận",
+            startPx: 0,
+            widthPx: Math.max(4, px(rec)),
+            cls: "rep-svg-bar-primary",
+            stat: `${rec.toLocaleString("vi-VN")} đơn · 100,0%`,
+            tip: `Tổng tiếp nhận: ${rec} đơn`
+          },
+          {
+            label: "Chờ / Thiếu",
+            startPx: px(afterWait),
+            widthPx: wait > 0 ? Math.max(4, px(rec) - px(afterWait)) : 0,
+            cls: "rep-svg-bar-amber",
+            stat: wait > 0 ? `-${wait.toLocaleString("vi-VN")} đơn · ${fmtPct((wait / rec) * 100)}%` : "0 đơn · 0,0%",
+            tip: `Đang chờ xác nhận / thiếu tồn: ${wait} đơn`
+          },
+          {
+            label: "Đã hủy",
+            startPx: px(afterCancel),
+            widthPx: cancel > 0 ? Math.max(4, px(afterWait) - px(afterCancel)) : 0,
+            cls: "rep-svg-bar-danger",
+            stat: cancel > 0 ? `-${cancel.toLocaleString("vi-VN")} đơn · ${fmtPct((cancel / rec) * 100)}%` : "0 đơn · 0,0%",
+            tip: `Đơn đã hủy: ${cancel} đơn`
+          },
+          {
+            label: "Đã giữ",
+            startPx: 0,
+            widthPx: alloc > 0 ? Math.max(4, px(alloc)) : 0,
+            cls: "rep-svg-bar-emerald",
+            stat: `${alloc.toLocaleString("vi-VN")} đơn · ${fmtPct((alloc / rec) * 100)}%`,
+            tip: `Đơn giữ hàng thành công: ${alloc} đơn (${fmtPct((alloc / rec) * 100)}%)`
+          }
+        ];
+
+        const conn1X = barX + px(rec);
+        const conn2X = barX + px(afterWait);
+        const conn3X = barX + px(afterCancel);
+        const yBar = (idx) => topPad + idx * rowH + 8;
+
+        const connectorsSvg = `
+          <line x1="${conn1X}" y1="${yBar(0) + 13}" x2="${conn1X}" y2="${yBar(1)}" class="rep-svg-connector" />
+          <line x1="${conn2X}" y1="${yBar(1) + 13}" x2="${conn2X}" y2="${yBar(2)}" class="rep-svg-connector" />
+          <line x1="${conn3X}" y1="${yBar(2) + 13}" x2="${conn3X}" y2="${yBar(3)}" class="rep-svg-connector" />
+        `;
+
+        bridgeSvg.innerHTML =
+          connectorsSvg +
+          steps
+            .map((st, idx) => {
+              const y0 = yBar(idx);
+              return `
+                <g class="rep-svg-row">
+                  <title>${safeEsc(st.tip)}</title>
+                  <text x="${labelX}" y="${y0 + 10}" text-anchor="end" class="rep-svg-label">${safeEsc(st.label)}</text>
+                  <rect x="${barX}" y="${y0}" width="${barMaxW}" height="13" class="rep-svg-track" />
+                  ${st.widthPx > 0 ? `<rect x="${barX + st.startPx}" y="${y0}" width="${st.widthPx}" height="13" class="${st.cls}" />` : ""}
+                  <text x="${valX}" y="${y0 + 10}" text-anchor="end" class="rep-svg-val">${safeEsc(st.stat)}</text>
+                </g>
+              `;
+            })
+            .join("");
+      }
     }
   },
 
@@ -9508,7 +11991,10 @@ handleResetPassword(username) {
       return true;
     });
 
-    // Tổng tóm tắt cho tập mặt hàng đang hiển thị ở Bảng 2
+    // Cập nhật tức thời Biểu đồ xếp hạng giá trị tồn kho của Thẻ 4 theo bộ lọc cục bộ
+    this.renderReportsInvRankChart(filteredInv);
+
+    // Tổng tóm tắt cho tập mặt hàng đang hiển thị ở Thẻ 4 (Bảng)
     let sumPhys = 0;
     let sumAvail = 0;
     let sumValue = 0;
@@ -9529,12 +12015,12 @@ handleResetPassword(username) {
     if (summaryBarEl) {
       summaryBarEl.innerHTML =
         `<strong>${filteredInv.length.toLocaleString("vi-VN")}</strong> mặt hàng · ` +
-        `Tồn: <strong>${sumPhys.toLocaleString("vi-VN")} SP</strong> · ` +
-        `Bán được: <strong>${sumAvail.toLocaleString("vi-VN")} SP</strong> · ` +
-        `Giá trị: <strong>${sumValue.toLocaleString("vi-VN")} VND</strong>`;
+        `Tổng tồn kho: <strong>${sumPhys.toLocaleString("vi-VN")} SP</strong> · ` +
+        `Có thể bán: <strong>${sumAvail.toLocaleString("vi-VN")} SP</strong> · ` +
+        `Tổng giá trị tồn kho: <strong>${sumValue.toLocaleString("vi-VN")} VND</strong>`;
     }
 
-    // Phân trang chuẩn 10 dòng / trang
+    // Phân trang chuẩn 10 dòng / trang (chỉ bung đủ toàn bộ khi in ở chế độ Bảng)
     const pageSize = Math.max(1, Number(this.reportsInvPageSize) || 10);
     const totalCount = filteredInv.length;
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -9546,7 +12032,7 @@ handleResetPassword(username) {
     }
 
     const startIdx = (this.reportsInvPage - 1) * pageSize;
-    const pageItems = filteredInv.slice(startIdx, startIdx + pageSize);
+    const pageItems = this.reportsPrintExpandAll ? filteredInv : filteredInv.slice(startIdx, startIdx + pageSize);
 
     const pagInfoEl = document.getElementById("repInvPaginationInfo");
     const pagCurEl = document.getElementById("repInvPaginationCurrent");
@@ -9575,7 +12061,7 @@ handleResetPassword(username) {
       tbody.textContent = "";
       tbody.innerHTML = `
         <tr class="odoms-empty-row">
-          <td colspan="7" class="odoms-empty-cell">Không tìm thấy mặt hàng nào phù hợp bộ lọc hiện tại.</td>
+          <td colspan="6" class="odoms-empty-cell">Không tìm thấy mặt hàng nào phù hợp bộ lọc hiện tại.</td>
         </tr>
       `;
       return;
@@ -9615,9 +12101,10 @@ handleResetPassword(username) {
                 <span class="rep-inv-sku">${safeSku}</span>
                 <span class="rep-inv-sep">·</span>
                 <span>${safeCat}</span>
+                <span class="rep-inv-sep">·</span>
+                <span>${batchCount} lô</span>
               </div>
             </td>
-            <td class="col-repinv-batches">${batchCount} lô</td>
             <td class="col-repinv-phys">${phys.toLocaleString("vi-VN")} SP</td>
             <td class="col-repinv-resv">${resv.toLocaleString("vi-VN")} SP</td>
             <td class="col-repinv-avail"><strong class="rep-num-strong">${avail.toLocaleString("vi-VN")} SP</strong></td>
@@ -11656,11 +14143,18 @@ handleResetPassword(username) {
         ? matchedOrd.allocatedBatches.map((b) => b.batchCode).join(", ")
         : "LO-2026-A1");
 
+    const shipChRaw = this.normalizeChannelKey(s.channel || (matchedOrd && matchedOrd.channel) || "SHOPEE");
+    const isPosShip =
+      shipChRaw === "POS" ||
+      /^POS\d/i.test(String(s.orderId || "")) ||
+      /^VD-PO-/i.test(String(s.trackingCode || ""));
+    const shipChKey = isPosShip ? "POS" : shipChRaw;
     const waybillData = {
       trackingCode: s.trackingCode,
       orderId: s.orderId || (matchedOrd && matchedOrd.orderId) || "-",
-      channel: String(s.channel || (matchedOrd && matchedOrd.channel) || "SHOPEE").toUpperCase(),
-      carrier: s.carrier || (matchedOrd ? this.resolveOrderCarrier(matchedOrd) : "SPX Express"),
+      channel: shipChKey,
+      carrier: isPosShip ? "Tại quầy" : s.carrier || (matchedOrd ? this.resolveOrderCarrier(matchedOrd) : "SPX Express"),
+      shippingTier: isPosShip ? "TAI_QUAY" : String(s.shippingTier || "").trim().toUpperCase(),
       customerName: (s.receiver && s.receiver.name) || (matchedOrd && matchedOrd.customerName) || "Khách mua hàng",
       customerPhone: (s.receiver && s.receiver.phone) || (matchedOrd && matchedOrd.customerPhone) || "",
       address: (s.receiver && s.receiver.address) || (matchedOrd && matchedOrd.shippingAddress) || "",
@@ -11669,6 +14163,7 @@ handleResetPassword(username) {
       quantity: qtyVal,
       batchCode: batchVal,
       totalAmount: Number(s.totalCod !== undefined ? s.totalCod : 0) || 0,
+      orderTime: (matchedOrd && matchedOrd.orderTime) || s.handoverTime || s.lastUpdateTime || "",
       createdAt: s.handoverTime || s.lastUpdateTime || ""
     };
 

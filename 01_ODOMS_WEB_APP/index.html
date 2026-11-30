@@ -15,7 +15,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261124_v39" />
+  <link rel="stylesheet" href="css/style.css?v=20261124_v42" />
   <!-- Thư viện SheetJS hỗ trợ đọc/xuất trực tiếp file Excel .xlsx -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -186,6 +186,14 @@
               </span>
             </button>
           </li>
+          <li>
+            <button class="sidebar-menu-item" data-tab="reports" onclick="AppUI.switchSidebarTab('reports')">
+              <span class="menu-item-left">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                Báo cáo
+              </span>
+            </button>
+          </li>
         </ul>
       </div>
 
@@ -198,14 +206,6 @@
               <span class="menu-item-left">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 Nhân sự
-              </span>
-            </button>
-          </li>
-          <li>
-            <button class="sidebar-menu-item" data-tab="reports" onclick="AppUI.switchSidebarTab('reports')">
-              <span class="menu-item-left">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-                Báo cáo
               </span>
             </button>
           </li>
@@ -2851,9 +2851,25 @@
           </div>
         </section>
 
-        <!-- 12. PHÂN HỆ BÁO CÁO & ĐỐI CHIẾU TỔNG HỢP (CHUẨN PHẲNG 0PX, v39) -->
+        <!-- 12. PHÂN HỆ BÁO CÁO & ĐỐI CHIẾU TỔNG HỢP (BỐ CỤC LỆCH TRỤC PHẲNG 0PX, v41) -->
         <section class="oms-view-section hidden" data-views="reports">
-          <!-- A. Thanh Công cụ Đối chiếu & Xuất báo cáo Đầu trang -->
+          <!-- Đầu trang chứng từ A4 (chỉ hiển thị khi in / xuất PDF) -->
+          <div id="repPrintDocHeader" class="rep-print-doc-header print-only">
+            <div class="rep-print-doc-top">
+              <span class="rep-print-brand">HỆ THỐNG QUẢN LÝ ĐƠN HÀNG ĐA KÊNH ODOMS</span>
+              <span class="rep-print-time">Thời điểm in: <strong id="repPrintTimestamp">—</strong></span>
+            </div>
+            <h2 class="rep-print-doc-title">BIÊN BẢN TỔNG HỢP ĐỐI CHIẾU ĐƠN HÀNG, THU HỘ &amp; TỒN KHO</h2>
+            <div class="rep-print-doc-meta">
+              <span>Kỳ đối chiếu: <strong id="repPrintPeriodLabel">Tất cả thời gian</strong></span>
+              <span class="rep-print-meta-sep">·</span>
+              <span>Kênh bán: <strong id="repPrintChannelLabel">Tất cả 5 kênh</strong></span>
+              <span class="rep-print-meta-sep">·</span>
+              <span>Hình thức: <strong id="repPrintModeLabel">Kết hợp biểu đồ &amp; bảng theo tùy chọn</strong></span>
+            </div>
+          </div>
+
+          <!-- A. Tầng 1 — Thanh Công cụ Đối chiếu Đầu trang (34px, 1 hàng trên >= 1200px) -->
           <div class="rep-filter-bar no-print">
             <div class="rep-filter-left">
               <label for="repPeriodFilter" class="rep-filter-label">Kỳ đối chiếu:</label>
@@ -2888,7 +2904,7 @@
                 type="button"
                 id="btnPrintReportsSummary"
                 class="rep-icon-btn no-print"
-                onclick="window.print()"
+                onclick="AppUI.printReportsSummary()"
                 title="In báo cáo"
                 aria-label="In báo cáo"
               >
@@ -2903,8 +2919,8 @@
                 id="btnExportReportsExcel"
                 class="btn btn-primary odoms-btn-34 rep-export-btn no-print"
                 onclick="window.ExcelHandler.exportAllocatedReport()"
-                title="Xuất báo cáo đối chiếu sang Excel"
-                aria-label="Xuất báo cáo đối chiếu sang Excel"
+                title="Xuất đối chiếu sang Excel"
+                aria-label="Xuất đối chiếu sang Excel"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -2916,214 +2932,573 @@
             </div>
           </div>
 
-          <!-- B. Dải 4 Thẻ Chỉ số Tổng hợp Toàn hệ thống -->
-          <div class="kpi-cards-grid odoms-kpi-strip-4 rep-kpi-strip">
-            <div class="wms-kpi-card rep-kpi-card">
-              <div class="kpi-card-top">
-                <span class="kpi-card-label">Tổng đơn &amp; Giữ hàng</span>
-                <div class="kpi-icon-box blue" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 11l3 3L22 4"/>
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                  </svg>
+          <!-- B. Tầng 2 — Dải Chỉ số Kiểu Bảng Điện tử (1 thanh ngang liền khối 4 ô gọn) -->
+          <div class="rep-ticker-strip" role="region" aria-label="Dải chỉ số tổng hợp toàn hệ thống">
+            <div class="rep-ticker-cell is-orders">
+              <div class="rep-ticker-inner">
+                <div class="rep-ticker-top">
+                  <span class="rep-ticker-label">Đơn &amp; Giữ hàng</span>
+                  <span id="repTickerOrdersRate" class="rep-ticker-delta is-positive">0,0%</span>
                 </div>
+                <div id="repKpiTotalOrders" class="rep-ticker-val">0 đơn</div>
+                <div id="repKpiTotalOrdersSub" class="rep-ticker-sub">0 đã giữ · 0,0%</div>
               </div>
-              <div id="repKpiTotalOrders" class="kpi-card-number rep-kpi-value">0 đơn</div>
-              <div id="repKpiTotalOrdersSub" class="kpi-card-sub rep-kpi-sub">0 đã giữ · Tỷ lệ 0,0%</div>
             </div>
 
-            <div class="wms-kpi-card rep-kpi-card">
-              <div class="kpi-card-top">
-                <span class="kpi-card-label">Doanh thu đã giữ</span>
-                <div class="kpi-icon-box green" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
-                    <polyline points="17 6 23 6 23 12"/>
-                  </svg>
+            <div class="rep-ticker-cell is-revenue">
+              <div class="rep-ticker-inner">
+                <div class="rep-ticker-top">
+                  <span class="rep-ticker-label">Doanh thu đã giữ</span>
+                  <span id="repTickerRevRate" class="rep-ticker-delta">0,0% trả trước</span>
                 </div>
+                <div id="repKpiAllocatedRevenue" class="rep-ticker-val">0 VND</div>
+                <div id="repKpiAllocatedRevenueSub" class="rep-ticker-sub">0 đơn · 0 SP</div>
               </div>
-              <div id="repKpiAllocatedRevenue" class="kpi-card-number rep-kpi-value">0 VND</div>
-              <div id="repKpiAllocatedRevenueSub" class="kpi-card-sub rep-kpi-sub">Trên 0 đơn · 0 SP</div>
             </div>
 
-            <div class="wms-kpi-card rep-kpi-card">
-              <div class="kpi-card-top">
-                <span class="kpi-card-label">Vận đơn &amp; Thu hộ</span>
-                <div class="kpi-icon-box purple" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="1" y="3" width="15" height="13"/>
-                    <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
-                    <circle cx="5.5" cy="18.5" r="2.5"/>
-                    <circle cx="18.5" cy="18.5" r="2.5"/>
-                  </svg>
+            <div class="rep-ticker-cell is-shipments">
+              <div class="rep-ticker-inner">
+                <div class="rep-ticker-top">
+                  <span class="rep-ticker-label">Vận đơn &amp; Thu hộ</span>
+                  <span id="repTickerShipRate" class="rep-ticker-delta">0,0% đã giao</span>
                 </div>
+                <div id="repKpiShipments" class="rep-ticker-val">0 vận đơn</div>
+                <div id="repKpiShipmentsSub" class="rep-ticker-sub">0 đã giao · Thu hộ 0 VND</div>
               </div>
-              <div id="repKpiShipments" class="kpi-card-number rep-kpi-value">0 vận đơn</div>
-              <div id="repKpiShipmentsSub" class="kpi-card-sub rep-kpi-sub">0 đã giao · Thu hộ: 0 VND</div>
             </div>
 
-            <div class="wms-kpi-card rep-kpi-card">
-              <div class="kpi-card-top">
-                <span class="kpi-card-label">Tồn có thể bán</span>
-                <div class="kpi-icon-box orange" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="0"/>
-                    <path d="M3 9h18"/>
-                    <path d="M3 15h18"/>
-                  </svg>
+            <div id="repTickerStockCol" class="rep-ticker-cell is-stock">
+              <div class="rep-ticker-inner">
+                <div class="rep-ticker-top">
+                  <span class="rep-ticker-label">Tồn có thể bán</span>
+                  <span id="repTickerStockRate" class="rep-ticker-delta">0,0%</span>
                 </div>
-              </div>
-              <div id="repKpiAvailableStock" class="kpi-card-number rep-kpi-value">0 SP</div>
-              <div id="repKpiAvailableStockSub" class="kpi-card-sub rep-kpi-sub">0 mặt hàng · 0 hết hàng</div>
-            </div>
-          </div>
-
-          <!-- C. Bảng 1 — Đối chiếu 5 kênh -->
-          <div class="wms-card rep-panel-card">
-            <div class="wms-card-header rep-card-header">
-              <div class="wms-card-title">Đối chiếu 5 kênh</div>
-            </div>
-            <div class="odoms-table-scroll">
-              <table class="odoms-flat-table rep-channel-table">
-                <thead>
-                  <tr>
-                    <th class="col-rep-ch">Kênh</th>
-                    <th class="col-rep-rec">Tiếp nhận</th>
-                    <th class="col-rep-alloc">Đã giữ</th>
-                    <th class="col-rep-wait">Chờ / Thiếu</th>
-                    <th class="col-rep-cancel">Đã hủy</th>
-                    <th class="col-rep-rev">Giá trị (VND)</th>
-                    <th class="col-rep-rate">Tỷ lệ giữ</th>
-                  </tr>
-                </thead>
-                <tbody id="channelReportTableBody"></tbody>
-                <tfoot id="channelReportTableFoot"></tfoot>
-              </table>
-            </div>
-          </div>
-
-          <!-- C2. Biểu đồ đối chiếu gọn nhẹ phẳng 0px (thuần SVG, Sáng/Tối & In ấn) -->
-          <div class="wms-card rep-chart-card">
-            <div class="wms-card-header rep-card-header rep-chart-header">
-              <div class="wms-card-title">Biểu đồ đối chiếu</div>
-              <div class="rep-chart-legend" aria-label="Chú giải màu biểu đồ đối chiếu">
-                <span class="rep-chart-legend-item">
-                  <span class="rep-chart-sq is-primary" aria-hidden="true"></span>
-                  <span>Tiếp nhận / Tồn kho</span>
-                </span>
-                <span class="rep-chart-legend-item">
-                  <span class="rep-chart-sq is-emerald" aria-hidden="true"></span>
-                  <span>Đã giữ / Bán được</span>
-                </span>
-              </div>
-            </div>
-            <div class="rep-chart-grid">
-              <div class="rep-chart-col">
-                <div class="rep-chart-col-title">Đơn theo 5 kênh</div>
-                <svg
-                  id="repChannelCompareSvg"
-                  class="rep-compare-svg"
-                  viewBox="0 0 460 176"
-                  role="img"
-                  aria-label="Biểu đồ đối chiếu số đơn tiếp nhận và đã giữ theo 5 kênh"
-                ></svg>
-              </div>
-              <div class="rep-chart-col rep-chart-col-right">
-                <div class="rep-chart-col-title">Tồn theo danh mục</div>
-                <svg
-                  id="repCategoryCompareSvg"
-                  class="rep-compare-svg"
-                  viewBox="0 0 460 176"
-                  role="img"
-                  aria-label="Biểu đồ đối chiếu tồn kho và số lượng bán được theo danh mục"
-                ></svg>
+                <div id="repKpiAvailableStock" class="rep-ticker-val">0 SP</div>
+                <div id="repKpiAvailableStockSub" class="rep-ticker-sub">0 mặt hàng · 0 hết hàng</div>
               </div>
             </div>
           </div>
 
-          <!-- D. Bảng 2 — Tồn kho & Giá trị -->
-          <div class="wms-card rep-panel-card rep-inv-card">
-            <div class="wms-card-header rep-card-header rep-inv-header">
-              <div class="wms-card-title">Tồn kho &amp; Giá trị</div>
-              <div class="rep-inv-filters no-print">
-                <select
-                  id="repInvCategoryFilter"
-                  class="form-control odoms-ctrl-34 rep-filter-select rep-inv-cat-select"
-                  onchange="AppUI.onReportsInvFilterChange()"
-                  aria-label="Lọc tồn kho theo danh mục sản phẩm"
-                >
-                  <option value="ALL" selected>Tất cả danh mục</option>
-                </select>
-                <div class="logs-search-box rep-inv-search-box">
-                  <svg class="logs-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="8"/>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                  </svg>
-                  <input
-                    type="text"
-                    id="repInvSearchInput"
-                    class="logs-search-input"
-                    placeholder="Tìm mã, tên sản phẩm..."
-                    aria-label="Tìm nhanh theo mã hoặc tên sản phẩm"
-                    autocomplete="off"
-                    oninput="AppUI.onReportsInvFilterChange()"
-                  />
+          <!-- C. Tầng 3 — Hàng Giữa LỆCH PHẢI (66% Trái / 34% Phải ở >= 1280px) -->
+          <div class="rep-asym-row rep-asym-row-top">
+            <!-- Thẻ 1 (66% Trái) — Biến động đối chiếu (Mặc định: Biểu đồ) -->
+            <div id="repCardTrend" class="wms-card rep-panel-card rep-trend-card" data-rep-card="trend" data-active-mode="chart">
+              <div class="wms-card-header rep-card-header">
+                <div class="rep-card-title-wrap">
+                  <div class="wms-card-title">Biến động đối chiếu</div>
+                  <span id="repTrendSubtitle" class="rep-card-meta-tag">Theo tháng</span>
+                </div>
+                <div class="settings-segmented-control rep-view-toggle no-print" role="group" aria-label="Chuyển đổi dạng hiển thị biến động đối chiếu">
+                  <button
+                    type="button"
+                    id="btnRepTrendModeChart"
+                    class="settings-seg-btn settings-action-icon-btn rep-view-btn active"
+                    data-card-target="trend"
+                    data-view-mode="chart"
+                    aria-pressed="true"
+                    title="Xem dạng biểu đồ"
+                    aria-label="Xem dạng biểu đồ"
+                    onclick="AppUI.setReportsCardMode('trend', 'chart')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="3" y1="20" x2="21" y2="20"/>
+                      <rect x="5" y="12" width="3.5" height="8"/>
+                      <rect x="10.25" y="6" width="3.5" height="14"/>
+                      <rect x="15.5" y="9" width="3.5" height="11"/>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="btnRepTrendModeTable"
+                    class="settings-seg-btn settings-action-icon-btn rep-view-btn"
+                    data-card-target="trend"
+                    data-view-mode="table"
+                    aria-pressed="false"
+                    title="Xem dạng bảng số liệu"
+                    aria-label="Xem dạng bảng số liệu"
+                    onclick="AppUI.setReportsCardMode('trend', 'table')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="18" height="18"/>
+                      <line x1="3" y1="9" x2="21" y2="9"/>
+                      <line x1="3" y1="15" x2="21" y2="15"/>
+                      <line x1="12" y1="3" x2="12" y2="21"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Chế độ Biểu đồ: Cột biến động xanh ngọc/đỏ + Đường lũy kế xanh dương + Dải sản lượng đơn -->
+              <div class="rep-card-panel" data-panel="chart">
+                <div class="rep-chart-subbar">
+                  <div class="rep-chart-legend" aria-label="Chú giải màu biểu đồ biến động đối chiếu">
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-emerald" aria-hidden="true"></span>
+                      <span>Đã giữ</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-danger" aria-hidden="true"></span>
+                      <span>Chờ / Thiếu / Hủy</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-line-key is-primary" aria-hidden="true"></span>
+                      <span>Lũy kế đối chiếu</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-dash-key is-muted" aria-hidden="true"></span>
+                      <span>Bình quân kỳ</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-vol" aria-hidden="true"></span>
+                      <span>Sản lượng đơn</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="rep-trend-svg-wrap">
+                  <svg
+                    id="repTrendChartSvg"
+                    class="rep-compare-svg rep-trend-svg"
+                    viewBox="0 0 780 304"
+                    role="img"
+                    aria-label="Biểu đồ biến động giá trị đơn đã giữ, đơn chờ thiếu hủy, lũy kế và sản lượng đơn theo thời gian"
+                  ></svg>
+                </div>
+              </div>
+
+              <!-- Chế độ Bảng số liệu theo mốc thời gian -->
+              <div class="rep-card-panel hidden" data-panel="table">
+                <div class="odoms-table-scroll">
+                  <table class="odoms-flat-table rep-trend-table">
+                    <thead>
+                      <tr>
+                        <th class="col-reptrend-period">Mốc</th>
+                        <th class="col-reptrend-rec">Tiếp nhận</th>
+                        <th class="col-reptrend-alloc">Đã giữ</th>
+                        <th class="col-reptrend-risk">Chờ / Thiếu / Hủy</th>
+                        <th class="col-reptrend-rev">Giá trị đã giữ (VND)</th>
+                        <th class="col-reptrend-cum">Lũy kế (VND)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="repTrendTableBody"></tbody>
+                  </table>
                 </div>
               </div>
             </div>
 
-            <div class="odoms-table-scroll">
-              <table class="odoms-flat-table rep-inv-table">
-                <thead>
-                  <tr>
-                    <th class="col-repinv-prod">Sản phẩm</th>
-                    <th class="col-repinv-batches">Số lô</th>
-                    <th class="col-repinv-phys">Tồn kho</th>
-                    <th class="col-repinv-resv">Giữ đơn</th>
-                    <th class="col-repinv-avail">Bán được</th>
-                    <th class="col-repinv-val">Giá trị (VND)</th>
-                    <th class="col-repinv-status">Tình trạng</th>
-                  </tr>
-                </thead>
-                <tbody id="reportsInventoryTableBody"></tbody>
-              </table>
-            </div>
-
-            <div id="repInvSummaryBar" class="rep-inv-summary-bar">
-              0 mặt hàng · Tồn: 0 SP · Bán được: 0 SP · Giá trị: 0 VND
-            </div>
-
-            <div id="repInvPaginationBar" class="logs-pagination-bar rep-inv-pagination-bar no-print">
-              <span id="repInvPaginationInfo" class="logs-pagination-info">Hiển thị 0 / tổng 0 mặt hàng</span>
-              <div class="settings-segmented-control logs-pagination-ctrl" role="navigation" aria-label="Phân trang bảng đối chiếu tồn kho">
-                <button
-                  type="button"
-                  id="btnRepInvPrevPage"
-                  class="settings-seg-btn settings-action-icon-btn"
-                  onclick="AppUI.changeReportsInvPage(-1)"
-                  title="Trang trước"
-                  aria-label="Trang trước"
-                  disabled
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 18 9 12 15 6"/>
-                  </svg>
-                </button>
-                <span id="repInvPaginationCurrent" class="logs-pagination-page">Trang 1 / 1</span>
-                <button
-                  type="button"
-                  id="btnRepInvNextPage"
-                  class="settings-seg-btn settings-action-icon-btn"
-                  onclick="AppUI.changeReportsInvPage(1)"
-                  title="Trang sau"
-                  aria-label="Trang sau"
-                  disabled
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="9 18 15 12 9 6"/>
-                  </svg>
-                </button>
+            <!-- Thẻ 2 (34% Phải) — Đối chiếu 5 kênh (Mặc định: Bảng độ sâu 4 cột) -->
+            <div id="repCardChannels" class="wms-card rep-panel-card rep-channels-card" data-rep-card="channels" data-active-mode="table">
+              <div class="wms-card-header rep-card-header">
+                <div class="wms-card-title">Đối chiếu 5 kênh</div>
+                <div class="settings-segmented-control rep-view-toggle no-print" role="group" aria-label="Chuyển đổi dạng hiển thị đối chiếu 5 kênh">
+                  <button
+                    type="button"
+                    id="btnRepChannelsModeChart"
+                    class="settings-seg-btn settings-action-icon-btn rep-view-btn"
+                    data-card-target="channels"
+                    data-view-mode="chart"
+                    aria-pressed="false"
+                    title="Xem dạng biểu đồ"
+                    aria-label="Xem dạng biểu đồ"
+                    onclick="AppUI.setReportsCardMode('channels', 'chart')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="3" y1="20" x2="21" y2="20"/>
+                      <rect x="5" y="12" width="3.5" height="8"/>
+                      <rect x="10.25" y="6" width="3.5" height="14"/>
+                      <rect x="15.5" y="9" width="3.5" height="11"/>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="btnRepChannelsModeTable"
+                    class="settings-seg-btn settings-action-icon-btn rep-view-btn active"
+                    data-card-target="channels"
+                    data-view-mode="table"
+                    aria-pressed="true"
+                    title="Xem dạng bảng số liệu"
+                    aria-label="Xem dạng bảng số liệu"
+                    onclick="AppUI.setReportsCardMode('channels', 'table')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="18" height="18"/>
+                      <line x1="3" y1="9" x2="21" y2="9"/>
+                      <line x1="3" y1="15" x2="21" y2="15"/>
+                      <line x1="12" y1="3" x2="12" y2="21"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
+
+              <!-- Chế độ Bảng độ sâu 4 cột khớp bề rộng 34% -->
+              <div class="rep-card-panel" data-panel="table">
+                <div class="odoms-table-scroll rep-channel-table-wrap">
+                  <table class="odoms-flat-table rep-channel-table">
+                    <thead>
+                      <tr>
+                        <th class="col-rep-ch">Kênh</th>
+                        <th class="col-rep-ratio">Giữ / Nhận</th>
+                        <th class="col-rep-rev">Giá trị (VND)</th>
+                        <th class="col-rep-rate">Tỷ lệ giữ</th>
+                      </tr>
+                    </thead>
+                    <tbody id="channelReportTableBody"></tbody>
+                    <tfoot id="channelReportTableFoot"></tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Chế độ Biểu đồ — 5 thanh ngang đôi + Cầu biến động 4 bước -->
+              <div class="rep-card-panel hidden" data-panel="chart">
+                <div class="rep-chart-subbar">
+                  <div class="rep-chart-legend" aria-label="Chú giải màu biểu đồ đối chiếu 5 kênh">
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-primary" aria-hidden="true"></span>
+                      <span>Tiếp nhận</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-emerald" aria-hidden="true"></span>
+                      <span>Đã giữ</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-amber" aria-hidden="true"></span>
+                      <span>Chờ / Thiếu</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-danger" aria-hidden="true"></span>
+                      <span>Đã hủy</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="rep-stack-charts">
+                  <div class="rep-stack-chart-block">
+                    <div class="rep-chart-col-title">Đơn theo 5 kênh</div>
+                    <svg
+                      id="repChannelCompareSvg"
+                      class="rep-compare-svg"
+                      viewBox="0 0 420 170"
+                      role="img"
+                      aria-label="Biểu đồ thanh ngang đối chiếu đơn tiếp nhận và đơn đã giữ theo 5 kênh"
+                    ></svg>
+                  </div>
+                  <div class="rep-stack-chart-block rep-stack-chart-divider">
+                    <div class="rep-chart-col-title">Cầu biến động đối chiếu đơn</div>
+                    <svg
+                      id="repChannelBridgeSvg"
+                      class="rep-compare-svg"
+                      viewBox="0 0 420 162"
+                      role="img"
+                      aria-label="Biểu đồ cầu biến động từ đơn tiếp nhận qua chờ thiếu và hủy tới đơn đã giữ"
+                    ></svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- D. Tầng 4 — Hàng Dưới ĐẢO TRỤC LỆCH TRÁI (36% Trái / 64% Phải ở >= 1280px) -->
+          <div class="rep-asym-row rep-asym-row-bottom">
+            <!-- Thẻ 3 (36% Trái) — Danh mục & Thu hộ (Mặc định: Biểu đồ) -->
+            <div id="repCardCategoryCash" class="wms-card rep-panel-card rep-catcash-card" data-rep-card="categoryCash" data-active-mode="chart">
+              <div class="wms-card-header rep-card-header">
+                <div class="wms-card-title">Danh mục &amp; Thu hộ</div>
+                <div class="settings-segmented-control rep-view-toggle no-print" role="group" aria-label="Chuyển đổi dạng hiển thị danh mục và thu hộ">
+                  <button
+                    type="button"
+                    id="btnRepCatCashModeChart"
+                    class="settings-seg-btn settings-action-icon-btn rep-view-btn active"
+                    data-card-target="categoryCash"
+                    data-view-mode="chart"
+                    aria-pressed="true"
+                    title="Xem dạng biểu đồ"
+                    aria-label="Xem dạng biểu đồ"
+                    onclick="AppUI.setReportsCardMode('categoryCash', 'chart')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="3" y1="20" x2="21" y2="20"/>
+                      <rect x="5" y="12" width="3.5" height="8"/>
+                      <rect x="10.25" y="6" width="3.5" height="14"/>
+                      <rect x="15.5" y="9" width="3.5" height="11"/>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="btnRepCatCashModeTable"
+                    class="settings-seg-btn settings-action-icon-btn rep-view-btn"
+                    data-card-target="categoryCash"
+                    data-view-mode="table"
+                    aria-pressed="false"
+                    title="Xem dạng bảng số liệu"
+                    aria-label="Xem dạng bảng số liệu"
+                    onclick="AppUI.setReportsCardMode('categoryCash', 'table')"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="18" height="18"/>
+                      <line x1="3" y1="9" x2="21" y2="9"/>
+                      <line x1="3" y1="15" x2="21" y2="15"/>
+                      <line x1="12" y1="3" x2="12" y2="21"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Chế độ Biểu đồ: 5 danh mục + Ngưỡng 85% hổ phách & Cơ cấu dòng tiền / Giao vận -->
+              <div class="rep-card-panel" data-panel="chart">
+                <div class="rep-chart-subbar">
+                  <div class="rep-chart-legend" aria-label="Chú giải màu biểu đồ danh mục và ngưỡng an toàn">
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-emerald" aria-hidden="true"></span>
+                      <span>Đạt &ge; 85%</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-danger" aria-hidden="true"></span>
+                      <span>Dưới 85%</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-dash-key is-amber" aria-hidden="true"></span>
+                      <span>Ngưỡng 85%</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="rep-cat-chart-body">
+                  <svg
+                    id="repCategoryCompareSvg"
+                    class="rep-compare-svg rep-cat-threshold-svg"
+                    viewBox="0 0 430 198"
+                    role="img"
+                    aria-label="Biểu đồ thanh ngang tỷ lệ tồn có thể bán theo 5 danh mục kèm đường ngưỡng an toàn 85 phần trăm"
+                  ></svg>
+                </div>
+                <div class="rep-cash-stack-section">
+                  <div class="rep-cash-block">
+                    <div class="rep-cash-col-head">
+                      <span class="rep-chart-col-title">Cơ cấu dòng tiền</span>
+                      <span id="repCashTotalLabel" class="rep-cash-head-val">0 VND</span>
+                    </div>
+                    <div id="repCashflowBarWrap" class="rep-cash-bar-wrap"></div>
+                    <div id="repCashflowBreakdown" class="rep-cash-breakdown"></div>
+                  </div>
+                  <div class="rep-cash-block rep-cash-block-divider">
+                    <div class="rep-cash-col-head">
+                      <span class="rep-chart-col-title">Tiến độ giao vận</span>
+                      <span id="repShipTotalLabel" class="rep-cash-head-val">0 vận đơn</span>
+                    </div>
+                    <div id="repShipmentBarWrap" class="rep-cash-bar-wrap"></div>
+                    <div id="repShipmentBreakdown" class="rep-cash-breakdown"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chế độ Bảng: 5 danh mục nối tiếp 4 dòng cân đối dòng tiền & thu hộ -->
+              <div class="rep-card-panel hidden" data-panel="table">
+                <div class="odoms-table-scroll">
+                  <table class="odoms-flat-table rep-cat-table">
+                    <thead>
+                      <tr>
+                        <th class="col-repcat-name">Danh mục</th>
+                        <th class="col-repcat-qty">Có thể bán / Tổng</th>
+                        <th class="col-repcat-rate">Tỷ lệ</th>
+                      </tr>
+                    </thead>
+                    <tbody id="repCategoryTableBody"></tbody>
+                  </table>
+                </div>
+                <div class="rep-subtable-title">Cân đối dòng tiền &amp; thu hộ</div>
+                <div class="odoms-table-scroll">
+                  <table class="odoms-flat-table rep-cash-table">
+                    <thead>
+                      <tr>
+                        <th class="col-repcash-metric">Chỉ tiêu đối soát</th>
+                        <th class="col-repcash-val">Giá trị</th>
+                      </tr>
+                    </thead>
+                    <tbody id="repCashflowTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Thẻ 4 (64% Phải) — Tồn kho & Giá trị (Mặc định: Bảng 6 cột) -->
+            <div id="repCardInventory" class="wms-card rep-panel-card rep-inv-card" data-rep-card="inventory" data-active-mode="table">
+              <div class="wms-card-header rep-card-header rep-inv-header">
+                <div class="wms-card-title">Tồn kho &amp; Giá trị</div>
+                <div class="rep-inv-header-right">
+                  <div class="rep-inv-filters no-print">
+                    <select
+                      id="repInvCategoryFilter"
+                      class="form-control odoms-ctrl-34 rep-filter-select rep-inv-cat-select"
+                      onchange="AppUI.onReportsInvFilterChange()"
+                      aria-label="Lọc tồn kho theo danh mục sản phẩm"
+                    >
+                      <option value="ALL" selected>Tất cả danh mục</option>
+                    </select>
+                    <div class="logs-search-box rep-inv-search-box">
+                      <svg class="logs-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"/>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                      </svg>
+                      <input
+                        type="text"
+                        id="repInvSearchInput"
+                        class="logs-search-input"
+                        placeholder="Tìm mã hoặc tên sản phẩm..."
+                        aria-label="Tìm nhanh theo mã hoặc tên sản phẩm"
+                        autocomplete="off"
+                        oninput="AppUI.onReportsInvFilterChange()"
+                      />
+                    </div>
+                  </div>
+                  <div class="settings-segmented-control rep-view-toggle no-print" role="group" aria-label="Chuyển đổi dạng hiển thị tồn kho và giá trị">
+                    <button
+                      type="button"
+                      id="btnRepInvModeChart"
+                      class="settings-seg-btn settings-action-icon-btn rep-view-btn"
+                      data-card-target="inventory"
+                      data-view-mode="chart"
+                      aria-pressed="false"
+                      title="Xem dạng biểu đồ"
+                      aria-label="Xem dạng biểu đồ"
+                      onclick="AppUI.setReportsCardMode('inventory', 'chart')"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="3" y1="20" x2="21" y2="20"/>
+                        <rect x="5" y="12" width="3.5" height="8"/>
+                        <rect x="10.25" y="6" width="3.5" height="14"/>
+                        <rect x="15.5" y="9" width="3.5" height="11"/>
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      id="btnRepInvModeTable"
+                      class="settings-seg-btn settings-action-icon-btn rep-view-btn active"
+                      data-card-target="inventory"
+                      data-view-mode="table"
+                      aria-pressed="true"
+                      title="Xem dạng bảng số liệu"
+                      aria-label="Xem dạng bảng số liệu"
+                      onclick="AppUI.setReportsCardMode('inventory', 'table')"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18"/>
+                        <line x1="3" y1="9" x2="21" y2="9"/>
+                        <line x1="3" y1="15" x2="21" y2="15"/>
+                        <line x1="12" y1="3" x2="12" y2="21"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chế độ Bảng số liệu 6 cột rộng rãi cho khung 64% -->
+              <div class="rep-card-panel" data-panel="table">
+                <div class="odoms-table-scroll">
+                  <table class="odoms-flat-table rep-inv-table">
+                    <thead>
+                      <tr>
+                        <th class="col-repinv-prod">Sản phẩm</th>
+                        <th class="col-repinv-phys">Tổng tồn kho</th>
+                        <th class="col-repinv-resv">Đang giữ đơn</th>
+                        <th class="col-repinv-avail">Có thể bán</th>
+                        <th class="col-repinv-val">Giá trị tồn kho</th>
+                        <th class="col-repinv-status">Tình trạng</th>
+                      </tr>
+                    </thead>
+                    <tbody id="reportsInventoryTableBody"></tbody>
+                  </table>
+                </div>
+
+                <div id="repInvSummaryBar" class="rep-inv-summary-bar">
+                  0 mặt hàng · Tổng tồn kho: 0 SP · Có thể bán: 0 SP · Tổng giá trị tồn kho: 0 VND
+                </div>
+
+                <div id="repInvPaginationBar" class="logs-pagination-bar rep-inv-pagination-bar no-print">
+                  <span id="repInvPaginationInfo" class="logs-pagination-info">Hiển thị 0 / tổng 0 mặt hàng</span>
+                  <div class="settings-segmented-control logs-pagination-ctrl" role="navigation" aria-label="Phân trang bảng đối chiếu tồn kho">
+                    <button
+                      type="button"
+                      id="btnRepInvPrevPage"
+                      class="settings-seg-btn settings-action-icon-btn"
+                      onclick="AppUI.changeReportsInvPage(-1)"
+                      title="Trang trước"
+                      aria-label="Trang trước"
+                      disabled
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 18 9 12 15 6"/>
+                      </svg>
+                    </button>
+                    <span id="repInvPaginationCurrent" class="logs-pagination-page">Trang 1 / 1</span>
+                    <button
+                      type="button"
+                      id="btnRepInvNextPage"
+                      class="settings-seg-btn settings-action-icon-btn"
+                      onclick="AppUI.changeReportsInvPage(1)"
+                      title="Trang sau"
+                      aria-label="Trang sau"
+                      disabled
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="9 18 15 12 9 6"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chế độ Biểu đồ: Xếp hạng 10 mặt hàng giá trị tồn kho cao nhất kèm nhấn cảnh báo -->
+              <div class="rep-card-panel hidden" data-panel="chart">
+                <div class="rep-chart-subbar">
+                  <span class="rep-chart-col-title rep-cat-chart-heading">10 mặt hàng giá trị tồn kho cao nhất</span>
+                  <div class="rep-chart-legend" aria-label="Chú giải màu trạng thái mặt hàng">
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-primary" aria-hidden="true"></span>
+                      <span>Ổn định</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-amber" aria-hidden="true"></span>
+                      <span>Sắp hết</span>
+                    </span>
+                    <span class="rep-chart-legend-item">
+                      <span class="rep-chart-sq is-danger" aria-hidden="true"></span>
+                      <span>Hết hàng</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="rep-inv-rank-body">
+                  <svg
+                    id="repInvRankChartSvg"
+                    class="rep-compare-svg rep-inv-rank-svg"
+                    viewBox="0 0 700 326"
+                    role="img"
+                    aria-label="Biểu đồ thanh ngang xếp hạng giá trị tồn kho theo mặt hàng"
+                  ></svg>
+                </div>
+                <div id="repInvChartSummary" class="rep-inv-chart-summary">
+                  0 mặt hàng · Tổng giá trị tồn kho: 0 VND
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hộp nổi giải trình khi rê chuột dòng kênh & mốc biến động (chỉ máy tính, tự ẩn khi in) -->
+          <div id="repChannelHoverPopover" class="rep-channel-popover no-print hidden" role="tooltip" aria-hidden="true"></div>
+          <div id="repTrendHoverPopover" class="rep-channel-popover rep-trend-popover no-print hidden" role="tooltip" aria-hidden="true"></div>
+
+          <!-- Chân trang chứng từ A4 — 3 ô chữ ký đối soát (chỉ hiển thị khi in / xuất PDF) -->
+          <div id="repPrintSignFooter" class="rep-print-sign-footer print-only">
+            <div class="rep-sign-col">
+              <div class="rep-sign-title">Người lập biểu</div>
+              <div class="rep-sign-note">(Ký và ghi rõ họ tên)</div>
+              <div class="rep-sign-space"></div>
+            </div>
+            <div class="rep-sign-col">
+              <div class="rep-sign-title">Kế toán đối soát</div>
+              <div class="rep-sign-note">(Ký và ghi rõ họ tên)</div>
+              <div class="rep-sign-space"></div>
+            </div>
+            <div class="rep-sign-col">
+              <div class="rep-sign-title">Quản lý phê duyệt</div>
+              <div class="rep-sign-note">(Ký, ghi rõ họ tên và đóng dấu)</div>
+              <div class="rep-sign-space"></div>
             </div>
           </div>
         </section>
@@ -3445,10 +3820,10 @@
   </div>
 
   <!-- Nạp các module JavaScript -->
-  <script src="js/mock_data.js?v=20261124_v39"></script>
-  <script src="js/oms_engine.js?v=20261124_v39"></script>
-  <script src="js/excel_handler.js?v=20261124_v39"></script>
-  <script src="js/app.js?v=20261124_v39"></script>
+  <script src="js/mock_data.js?v=20261124_v42"></script>
+  <script src="js/oms_engine.js?v=20261124_v42"></script>
+  <script src="js/excel_handler.js?v=20261124_v42"></script>
+  <script src="js/app.js?v=20261124_v42"></script>
 
   <!-- HỘP THOẠI HÀNH TRÌNH GIAO NHẬN PHẲNG 0PX (#shippingMapModal, v33) -->
   <div id="shippingMapModal" class="modal-backdrop odoms-flat-modal-backdrop ship-map-modal-backdrop" onclick="if(event.target===this) AppUI.closeShippingMapModal()">
