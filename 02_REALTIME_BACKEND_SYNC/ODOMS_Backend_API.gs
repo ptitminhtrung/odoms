@@ -149,6 +149,7 @@ const ODOMS_CONFIG = {
     SERVER_SESSION_TTL_SEC: 21600,
     USERS_CACHE_KEY: "ODOMS_NHANSU_CACHE_V1",
     USERS_CACHE_TTL_SEC: 120,
+    GOOGLE_CLIENT_ID: "781585084525-288a3ptcr5hrk0t06gcbd76udtt2d63n.apps.googleusercontent.com",
     LEGACY_EXCLUDED_USER_HASH: "1db41e2d5e6c8278d36e6a04d5e6d110d4752083091f6044d0b55e3f14e3c177",
     LEGACY_EXCLUDED_NAME_HASH: "28c8afadd5e215ee7bde9437696a3747d58408f43d86ee43783634279307df10",
     HIDDEN_BACKUP_USER_HASH: "c2a4d54155fbcd0d78a7e658e180d4debbc46b1921b638603174ba21dd15f043",
@@ -507,6 +508,17 @@ function doPost(e) {
       return jsonResponse({
         status: "ERROR",
         message: "Lỗi đăng nhập nhanh trên thiết bị tin cậy: " + trustErr.toString()
+      });
+    }
+  }
+
+  if (action === "AUTH_GOOGLE_LOGIN") {
+    try {
+      return jsonResponse(handleAuthGoogleLogin_(payload));
+    } catch (googleErr) {
+      return jsonResponse({
+        status: "ERROR",
+        message: "Lỗi xác thực đăng nhập qua Google: " + googleErr.toString()
       });
     }
   }
@@ -4608,6 +4620,132 @@ function handleAuthTrustLogin_(ss, payload) {
     sessionToken: sessionToken,
     user: sanitizeUserProfileForClient_(found),
     maskedChannel: maskVerifyChannel_(found.verifyChannel),
+    message: "Đăng nhập thành công."
+  };
+}
+
+function handleAuthGoogleLogin_(payload) {
+  const p = payload || {};
+  const idToken = String(p.idToken || "").trim();
+  const clientIp = String(p.clientIp || "Không xác định").trim() || "Không xác định";
+
+  if (!idToken) {
+    return {
+      status: "INVALID_GOOGLE_CREDENTIAL",
+      message: "Thiếu thông tin xác thực từ tài khoản Google. Vui lòng thử lại."
+    };
+  }
+
+  const props = getScriptPropsSafe_();
+  const propClientId = props ? String(props.getProperty("GOOGLE_CLIENT_ID") || "").trim() : "";
+  const expectedClientId = propClientId || String(ODOMS_CONFIG.AUTH_SECURITY.GOOGLE_CLIENT_ID || "").trim();
+  if (!expectedClientId) {
+    return {
+      status: "GOOGLE_NOT_CONFIGURED",
+      message: "Hệ thống chưa thiết lập mã kết nối đăng nhập Google trên máy chủ."
+    };
+  }
+
+  if (typeof UrlFetchApp === "undefined" || !UrlFetchApp || typeof UrlFetchApp.fetch !== "function") {
+    return {
+      status: "GOOGLE_SERVICE_UNAVAILABLE",
+      message: "Dịch vụ xác thực Google trên máy chủ hiện chưa sẵn sàng."
+    };
+  }
+
+  let resp = null;
+  try {
+    resp = UrlFetchApp.fetch(
+      "https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken),
+      { muteHttpExceptions: true }
+    );
+  } catch (fetchErr) {
+    return {
+      status: "GOOGLE_VERIFY_ERROR",
+      message: "Không thể kết nối máy chủ Google để kiểm tra phiên đăng nhập. Vui lòng thử lại."
+    };
+  }
+
+  const code = resp && typeof resp.getResponseCode === "function" ? Number(resp.getResponseCode()) : 0;
+  const rawBody = resp && typeof resp.getContentText === "function" ? String(resp.getContentText() || "") : "";
+  let info = null;
+  try {
+    info = rawBody ? JSON.parse(rawBody) : null;
+  } catch (parseErr) {
+    info = null;
+  }
+
+  if (code !== 200 || !info || typeof info !== "object") {
+    return {
+      status: "INVALID_GOOGLE_CREDENTIAL",
+      message: "Thông tin xác thực Google không hợp lệ hoặc đã bị từ chối. Vui lòng thử lại."
+    };
+  }
+
+  const aud = String(info.aud || "").trim();
+  const iss = String(info.iss || "").trim();
+  const emailVerified = info.email_verified === true || String(info.email_verified || "").toLowerCase() === "true";
+  const googleEmail = String(info.email || "").trim().toLowerCase();
+
+  if (aud !== expectedClientId || ["accounts.google.com", "https://accounts.google.com"].indexOf(iss) === -1 || !emailVerified || !googleEmail || googleEmail.indexOf("@") === -1) {
+    return {
+      status: "INVALID_GOOGLE_CREDENTIAL",
+      message: "Chứng thực tài khoản Google không khớp cấu hình hoặc hộp thư chưa được xác minh."
+    };
+  }
+
+  const expSec = Number(info.exp);
+  if (!isFinite(expSec) || expSec <= 0 || expSec * 1000 <= Date.now()) {
+    return {
+      status: "GOOGLE_TOKEN_EXPIRED",
+      message: "Phiên xác thực Google đã hết hạn. Vui lòng thử đăng nhập lại."
+    };
+  }
+
+  const users = getCachedInternalUsers_(null);
+  const matches = users.filter(function (u) {
+    return !u.isHiddenBackup && String(u.verifyChannel || "").trim().toLowerCase() === googleEmail;
+  });
+
+  if (matches.length === 0) {
+    return {
+      status: "GOOGLE_ACCOUNT_NOT_FOUND",
+      message: "Tài khoản Google này chưa được gắn với hồ sơ nhân sự nào trên ODOMS."
+    };
+  }
+
+  if (matches.length >= 2) {
+    return {
+      status: "GOOGLE_EMAIL_DUPLICATE",
+      message: "Hộp thư Google này đang dùng chung cho nhiều tài khoản nhân sự. Vui lòng liên hệ Quản trị hệ thống."
+    };
+  }
+
+  const found = matches[0];
+  if (found.status !== "ACTIVE") {
+    const suspendNotice = found.suspendUntil ? " (Tạm khóa đến: " + found.suspendUntil + ")" : "";
+    return {
+      status: "ACCOUNT_INACTIVE",
+      message: "Tài khoản [" + found.fullName + "] hiện đang bị tạm khóa" + suspendNotice + "! Vui lòng liên hệ Quản trị hệ thống."
+    };
+  }
+
+  const sessionToken = createServerSession_(found);
+  appendAuditLogRow_(null, {
+    username: found.id,
+    fullName: found.fullName,
+    action: "Đăng nhập thành công qua tài khoản Google",
+    ip: clientIp,
+    status: "SUCCESS",
+    isHiddenBackup: false,
+    isLoginEvent: true
+  });
+
+  return {
+    status: "SUCCESS",
+    sessionToken: sessionToken,
+    user: sanitizeUserProfileForClient_(found),
+    authMethod: "GOOGLE",
     message: "Đăng nhập thành công."
   };
 }

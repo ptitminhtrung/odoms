@@ -508,6 +508,11 @@ const AppUI = {
   pendingTrustToken: "",
   isConfirmingTrust: false,
   isVerifyingOtp: false,
+  isGoogleAuthInFlight: false,
+  googleGsiScriptState: "IDLE",
+  googleGsiInitialized: false,
+  googleRenderedTheme: "",
+  googleRenderedWidth: 0,
   otpCountdownTimerId: null,
   otpResendCooldownUntil: 0,
 
@@ -664,6 +669,7 @@ const AppUI = {
     this.closeOtpVerifyModal();
     this.pendingTrustToken = "";
     this.resetTrustChoiceButtons();
+    this.setGoogleLoadingState(false);
     this.setLoginStep("CREDENTIALS");
 
     const loginEl = document.getElementById("loginScreenWrapper");
@@ -698,6 +704,161 @@ const AppUI = {
     } else {
       if (trustCard) trustCard.classList.add("hidden");
       if (loginForm) loginForm.classList.remove("hidden");
+    }
+
+    this.syncGoogleLoginVisibility(true);
+  },
+
+  isGoogleLoginOriginSupported() {
+    if (typeof window === "undefined" || !window.location) return false;
+    const proto = String(window.location.protocol || "").toLowerCase();
+    const host = String(window.location.hostname || "").toLowerCase();
+    return proto === "https:" || host === "localhost" || host === "127.0.0.1";
+  },
+
+  setGoogleLoadingState(isLoading) {
+    this.isGoogleAuthInFlight = Boolean(isLoading);
+    if (typeof document === "undefined") return;
+    const wrap = document.getElementById("googleSignInWrap");
+    const submitBtn = document.getElementById("btnLoginSubmit") || document.querySelector("#omsLoginForm .login-submit-btn");
+    const uInput = document.getElementById("loginUsername");
+    const pInput = document.getElementById("loginPassword");
+    if (uInput) uInput.disabled = this.isGoogleAuthInFlight;
+    if (pInput) pInput.disabled = this.isGoogleAuthInFlight;
+    if (submitBtn) submitBtn.disabled = this.isGoogleAuthInFlight;
+    if (wrap) {
+      wrap.classList.toggle("is-loading", this.isGoogleAuthInFlight);
+      const oldOverlay = wrap.querySelector(".odoms-btn-spinner-overlay");
+      if (oldOverlay) oldOverlay.remove();
+      if (this.isGoogleAuthInFlight) {
+        const overlay = document.createElement("span");
+        overlay.className = "odoms-btn-spinner-overlay";
+        overlay.innerHTML = this.getBtnSpinnerHtml();
+        wrap.appendChild(overlay);
+      }
+    }
+  },
+
+  ensureGoogleIdentityLoaded() {
+    if (!this.isGoogleLoginOriginSupported() || typeof document === "undefined") return;
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      this.googleGsiScriptState = "READY";
+      this.renderGoogleSignInButton(false);
+      return;
+    }
+    if (this.googleGsiScriptState === "LOADING" || this.googleGsiScriptState === "ERROR") return;
+    this.googleGsiScriptState = "LOADING";
+    const existing = document.getElementById("odomsGoogleGsiScript");
+    if (existing) return;
+    const scriptEl = document.createElement("script");
+    scriptEl.id = "odomsGoogleGsiScript";
+    scriptEl.src = "https://accounts.google.com/gsi/client";
+    scriptEl.async = true;
+    scriptEl.defer = true;
+    scriptEl.onload = () => {
+      this.googleGsiScriptState = "READY";
+      this.syncGoogleLoginVisibility(true);
+    };
+    scriptEl.onerror = () => {
+      this.googleGsiScriptState = "ERROR";
+      const section = document.getElementById("googleLoginSection");
+      if (section) section.hidden = true;
+    };
+    (document.head || document.body || document.documentElement).appendChild(scriptEl);
+  },
+
+  renderGoogleSignInButton(forceReRender = false) {
+    if (typeof document === "undefined") return;
+    const section = document.getElementById("googleLoginSection");
+    const slot = document.getElementById("googleSignInBtnSlot");
+    if (!section || section.hidden || !slot) return;
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) return;
+    const clientId = String((window.ODOMS_GOOGLE_CLIENT_ID) || (window.userAuth && window.userAuth.GOOGLE_CLIENT_ID) || "").trim();
+    if (!clientId) return;
+
+    if (!this.googleGsiInitialized) {
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (resp) => this.handleGoogleCredentialResponse(resp),
+        auto_select: false
+      });
+      this.googleGsiInitialized = true;
+    }
+
+    const gTheme = this.currentTheme === "dark" ? "filled_black" : "outline";
+    const targetWidth = Math.min(400, Math.max(240, Math.floor(slot.offsetWidth || 384)));
+    if (!forceReRender && this.googleRenderedTheme === gTheme && this.googleRenderedWidth === targetWidth && slot.childElementCount > 0) {
+      return;
+    }
+    slot.innerHTML = "";
+    window.google.accounts.id.renderButton(slot, {
+      type: "standard",
+      theme: gTheme,
+      size: "large",
+      text: "signin_with",
+      shape: "rectangular",
+      locale: "vi",
+      width: targetWidth
+    });
+    this.googleRenderedTheme = gTheme;
+    this.googleRenderedWidth = targetWidth;
+  },
+
+  syncGoogleLoginVisibility(forceReRender = false) {
+    if (typeof document === "undefined") return;
+    const section = document.getElementById("googleLoginSection");
+    const loginForm = document.getElementById("omsLoginForm");
+    if (!section) return;
+    const canShow =
+      this.isGoogleLoginOriginSupported() &&
+      this.googleGsiScriptState !== "ERROR" &&
+      Boolean(loginForm && !loginForm.classList.contains("hidden"));
+    section.hidden = !canShow;
+    if (!canShow) return;
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      this.renderGoogleSignInButton(forceReRender);
+    } else {
+      this.ensureGoogleIdentityLoaded();
+    }
+  },
+
+  async handleGoogleCredentialResponse(response) {
+    if (this.isGoogleAuthInFlight) return;
+    const errBanner = document.getElementById("loginErrorBanner");
+    const cred = response && response.credential ? String(response.credential).trim() : "";
+    if (!cred) {
+      if (errBanner) {
+        errBanner.innerText = "Không nhận được phản hồi xác thực từ Google. Vui lòng thử lại.";
+        errBanner.classList.remove("hidden");
+      }
+      return;
+    }
+
+    if (errBanner) errBanner.classList.add("hidden");
+    this.setGoogleLoadingState(true);
+    try {
+      const res = await window.userAuth.authenticateWithGoogleRemote(cred);
+      if (res && res.status === "SUCCESS" && res.user) {
+        const pInput = document.getElementById("loginPassword");
+        if (pInput) pInput.value = "";
+        window.omsEngine.addLog(
+          "info",
+          `[XÁC THỰC PHIÊN] Nhân sự "${res.user.fullName}" (${this.normalizeStaffRoleDisplay(res.user.role)}) đã đăng nhập qua tài khoản Google.`
+        );
+        this.showDashboardScreen();
+        return;
+      }
+      if (errBanner) {
+        errBanner.innerText = (res && res.message) || "Không thể đăng nhập bằng Google. Vui lòng thử lại.";
+        errBanner.classList.remove("hidden");
+      }
+    } catch (err) {
+      if (errBanner) {
+        errBanner.innerText = "Chưa thể kết nối máy chủ để xác thực tài khoản Google. Vui lòng thử lại.";
+        errBanner.classList.remove("hidden");
+      }
+    } finally {
+      this.setGoogleLoadingState(false);
     }
   },
 
@@ -766,9 +927,11 @@ const AppUI = {
     }
     const pInput = document.getElementById("loginPassword");
     if (pInput) pInput.value = "";
+    this.syncGoogleLoginVisibility(true);
   },
 
   async handleLoginSubmit() {
+    if (this.isGoogleAuthInFlight) return;
     const uInput = document.getElementById("loginUsername");
     const pInput = document.getElementById("loginPassword");
     const errBanner = document.getElementById("loginErrorBanner");
@@ -1054,6 +1217,17 @@ const AppUI = {
   },
 
   handleLogout() {
+    try {
+      if (
+        typeof window !== "undefined" &&
+        window.google &&
+        window.google.accounts &&
+        window.google.accounts.id &&
+        typeof window.google.accounts.id.disableAutoSelect === "function"
+      ) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+    } catch (e) {}
     window.userAuth.logoutRemote();
     this.showLoginScreen();
   },

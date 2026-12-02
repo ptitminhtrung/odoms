@@ -15,7 +15,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261124_v43" />
+  <link rel="stylesheet" href="css/style.css?v=20261124_v44" />
   <!-- Thư viện SheetJS hỗ trợ đọc/xuất trực tiếp file Excel .xlsx -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -105,6 +105,13 @@
               Đăng nhập
             </button>
           </form>
+
+          <div id="googleLoginSection" class="google-login-section" hidden>
+            <div class="auth-or-divider" role="separator"><span>hoặc</span></div>
+            <div id="googleSignInWrap" class="google-signin-wrap">
+              <div id="googleSignInBtnSlot" class="google-signin-slot"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Bước 2: Nhập mã xác thực 6 chữ số (cùng khung thẻ, 6 ô rời) -->
@@ -3929,10 +3936,10 @@
   </div>
 
   <!-- Nạp các module JavaScript -->
-  <script src="js/mock_data.js?v=20261124_v43"></script>
-  <script src="js/oms_engine.js?v=20261124_v43"></script>
-  <script src="js/excel_handler.js?v=20261124_v43"></script>
-  <script src="js/app.js?v=20261124_v43"></script>
+  <script src="js/mock_data.js?v=20261124_v44"></script>
+  <script src="js/oms_engine.js?v=20261124_v44"></script>
+  <script src="js/excel_handler.js?v=20261124_v44"></script>
+  <script src="js/app.js?v=20261124_v44"></script>
 
   <!-- HỘP THOẠI HÀNH TRÌNH GIAO NHẬN PHẲNG 0PX (#shippingMapModal, v33) -->
   <div id="shippingMapModal" class="modal-backdrop odoms-flat-modal-backdrop ship-map-modal-backdrop" onclick="if(event.target===this) AppUI.closeShippingMapModal()">

@@ -21143,6 +21143,70 @@ section.oms-view-section[data-views="reports"] .rep-pop-foot {
   color: #CBD5E1;
 }
 
+/* Đăng nhập bằng Google (phẳng 0px, hỗ trợ Sáng/Tối) */
+.google-login-section {
+  margin-top: 14px;
+}
+
+.google-login-section[hidden] {
+  display: none !important;
+}
+
+.auth-or-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px 0;
+  color: var(--text-secondary, #64748B);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: lowercase;
+}
+
+.auth-or-divider::before,
+.auth-or-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-color, #CBD5E1);
+}
+
+.google-signin-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+}
+
+.google-signin-slot {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 0px !important;
+}
+
+.google-signin-wrap.is-loading .google-signin-slot {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .auth-or-divider {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .auth-or-divider::before,
+[data-theme="dark"] .auth-or-divider::after {
+  background: #334155;
+}
+
+
 
 
 

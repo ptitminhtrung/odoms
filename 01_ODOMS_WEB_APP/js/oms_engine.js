@@ -219,6 +219,8 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
   return out;
 };
 
+window.ODOMS_GOOGLE_CLIENT_ID = "781585084525-288a3ptcr5hrk0t06gcbd76udtt2d63n.apps.googleusercontent.com";
+
 class UserAuthManager {
   constructor() {
     this.STORAGE_USERS_KEY = "ODOMS_STAFF_PROFILES_V5";
@@ -230,6 +232,7 @@ class UserAuthManager {
     this.TRUSTED_DEVICE_KEY = "ODOMS_TRUSTED_DEVICE_V5";
     this.IP_CACHE_KEY = "ODOMS_CLIENT_IP_CACHE_V1";
     this.IP_CACHE_TTL_MS = 10 * 60 * 1000;
+    this.GOOGLE_CLIENT_ID = window.ODOMS_GOOGLE_CLIENT_ID;
 
     this.purgeLegacyPlaintextUsers();
     this.users = this.loadUsers();
@@ -798,6 +801,40 @@ class UserAuthManager {
     return res;
   }
 
+  async authenticateWithGoogleRemote(credential) {
+    const idToken = String(credential || "").trim();
+    if (!idToken) {
+      return {
+        status: "INVALID_GOOGLE_CREDENTIAL",
+        message: "Thiếu thông tin xác thực từ tài khoản Google. Vui lòng thử lại."
+      };
+    }
+    const clientIp = await this.fetchClientNetworkAddress(1500);
+    const res = await this.postAuthOrStaffAction({
+      action: "AUTH_GOOGLE_LOGIN",
+      idToken,
+      clientIp
+    });
+    if (res && res.status === "SUCCESS" && res.user) {
+      this.applyAuthenticatedSession(res.user, res.sessionToken || "");
+      if (!res.user.isHiddenBackup) {
+        this.recordAccessLog(
+          {
+            username: res.user.id,
+            fullName: res.user.fullName,
+            role: res.user.role,
+            action: "Đăng nhập thành công qua tài khoản Google",
+            ip: clientIp,
+            status: "SUCCESS",
+            isLoginEvent: true
+          },
+          { skipCloudSync: true }
+        );
+      }
+    }
+    return res;
+  }
+
   logoutRemote() {
     const user = this.currentUser;
     const token = user && user.sessionToken;
@@ -818,6 +855,18 @@ class UserAuthManager {
     }
     // Xóa tức thì phiên trên sessionStorage (giữ thẻ thiết bị tin cậy) để chuyển màn hình < 100ms
     this.saveActiveSession(null);
+
+    try {
+      if (
+        typeof window !== "undefined" &&
+        window.google &&
+        window.google.accounts &&
+        window.google.accounts.id &&
+        typeof window.google.accounts.id.disableAutoSelect === "function"
+      ) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+    } catch (e) {}
 
     const endpointUrl = window.cloudSync && window.cloudSync.endpointUrl;
     if (token && endpointUrl && typeof fetch === "function") {
