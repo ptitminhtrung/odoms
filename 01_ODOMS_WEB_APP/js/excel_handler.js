@@ -1321,9 +1321,28 @@ class ExcelHandler {
     ExcelHandler.triggerBlobDownload(blob, "Bo_Du_Lieu_Don_Hang_Da_Kenh_OMS_Mau.xlsx");
   }
 
+  // Khóa phân quyền xuất báo cáo Excel theo ngữ cảnh phân hệ hiện tại (chỉ chặn khi phiên đang đăng nhập không có quyền Thao tác)
+  static guardExportPermission(modKey) {
+    const appUI = window.AppUI || null;
+    const auth = window.userAuth || null;
+    if (
+      appUI &&
+      auth &&
+      auth.currentUser &&
+      typeof appUI.guardModuleAction === "function"
+    ) {
+      return appUI.guardModuleAction(modKey, "Xuất báo cáo Excel");
+    }
+    return true;
+  }
+
   // Phương thức xuất báo cáo theo đúng ngữ cảnh tab hiện tại trên giao diện
   static exportContextReport() {
-    const activeTab = window.AppUI && window.AppUI.currentMenuTab;
+    const activeTab = (window.AppUI && window.AppUI.currentMenuTab) || "dashboard";
+    const modKey = activeTab === "fifo" ? "shipping" : activeTab === "backorder" ? "ingest" : activeTab;
+    if (!ExcelHandler.guardExportPermission(modKey)) {
+      return null;
+    }
     if (activeTab === "dashboard") {
       return ExcelHandler.exportDashboardOrdersReport();
     }
@@ -1415,6 +1434,7 @@ class ExcelHandler {
 
   // Xuất toàn bộ danh sách đơn hàng màn hình Tổng quan theo đúng bộ lọc hiện tại (<= Date.now(), không cắt 10 dòng phân trang)
   static exportDashboardOrdersReport() {
+    if (!ExcelHandler.guardExportPermission("dashboard")) return null;
     const engine = window.omsEngine;
     const appUI = window.AppUI || null;
     if (!engine && !appUI) return { sheetName: "Don_Hang_Tong_Quan", rows: [] };
@@ -1504,6 +1524,7 @@ class ExcelHandler {
 
   // Xuất toàn bộ danh sách Vận chuyển đơn hàng hợp lệ (<= Date.now()) khớp bộ lọc tab Vận chuyển (không bị cắt 10 dòng phân trang)
   static exportShippingReport() {
+    if (!ExcelHandler.guardExportPermission("shipping")) return null;
     const engine = window.omsEngine;
     const appUI = window.AppUI || null;
     if (!engine && !appUI) return [];
@@ -1572,6 +1593,7 @@ class ExcelHandler {
 
   // Xuất toàn bộ danh sách Vận đơn hợp lệ (<= Date.now()) khớp bộ lọc tab Vận đơn (không bị cắt 10 dòng phân trang)
   static exportWaybillsReport() {
+    if (!ExcelHandler.guardExportPermission("qr_api")) return null;
     const engine = window.omsEngine;
     const appUI = window.AppUI || null;
     if (!engine && !appUI) return [];
@@ -1667,6 +1689,7 @@ class ExcelHandler {
 
   // Xuất tình trạng Bảng Điều Phối Đơn Hàng Đa Kênh ra Excel (dành riêng cho tab Tiếp nhận / Gom đơn)
   static exportOrdersStatusReport() {
+    if (!ExcelHandler.guardExportPermission("ingest")) return null;
     const engine = window.omsEngine;
     if (!engine) return;
     const channelsCfg = window.CHANNELS_CONFIG || {};
@@ -1800,8 +1823,11 @@ class ExcelHandler {
 
   // Xuất trọn bộ Đối chiếu 3 trang tính (Doi_Chieu_5_Kenh, Chi_Tiet_Don_Hang, Ton_Kho_Thoi_Trang) — khóa 100% <= Date.now()
   static exportAllocatedReport() {
-    const engine = window.omsEngine;
     const appUI = window.AppUI || null;
+    const curTab = (appUI && appUI.currentMenuTab) || "reports";
+    const guardMod = curTab === "inventory" || curTab === "revenue_analytics" || curTab === "reports" ? curTab : "reports";
+    if (!ExcelHandler.guardExportPermission(guardMod)) return null;
+    const engine = window.omsEngine;
     if (!engine && !appUI) {
       return {
         fileName: "Bao_Cao_Doi_Chieu_Tong_Hop_ODOMS.xlsx",

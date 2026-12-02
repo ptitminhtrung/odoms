@@ -15,7 +15,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261124_v42" />
+  <link rel="stylesheet" href="css/style.css?v=20261124_v43" />
   <!-- Thư viện SheetJS hỗ trợ đọc/xuất trực tiếp file Excel .xlsx -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -33,57 +33,154 @@
         <p class="login-brand-subtitle">Hệ thống quản lý đơn hàng đa kênh thông minh</p>
       </div>
 
-      <!-- Khung biểu mẫu Đăng nhập hệ thống ở chính giữa -->
+      <!-- Khung biểu mẫu Đăng nhập hệ thống ở chính giữa (chuyển đổi trực tiếp 3 bước trên 1 thẻ) -->
       <div class="login-form-card">
-        <h2 class="login-heading">Đăng nhập hệ thống</h2>
-        <p class="login-subheading">Nhập thông tin tài khoản để truy cập hệ thống ODOMS</p>
+        <!-- Bước 1: Nhập tài khoản / Đăng nhập 1 chạm -->
+        <div id="loginStepCredentials" class="auth-step-panel">
+          <h2 class="login-heading">Đăng nhập hệ thống</h2>
+          <p class="login-subheading">Nhập thông tin tài khoản để truy cập hệ thống ODOMS</p>
 
-        <div id="loginErrorBanner" class="login-error-banner hidden"></div>
+          <div id="loginErrorBanner" class="login-error-banner hidden"></div>
 
-        <form id="omsLoginForm" autocomplete="off">
-          <div class="login-field-group">
-            <label for="loginUsername">Tên đăng nhập</label>
-            <div class="login-input-wrap">
-              <input
-                type="text"
-                id="loginUsername"
-                class="login-input"
-                placeholder="Nhập tên đăng nhập..."
-                value=""
-                required
-              />
+          <!-- Khối đăng nhập nhanh 1 chạm cho thiết bị đã được tin cậy & ghi nhớ 30 ngày -->
+          <div id="trustedLoginCard" class="trusted-login-card hidden">
+            <div class="trusted-login-meta">
+              <div id="trustedLoginAvatar" class="qa-avatar trusted-login-avatar">TD</div>
+              <div class="trusted-login-info">
+                <div id="trustedLoginName" class="trusted-login-name">Đang tải thông tin...</div>
+                <div id="trustedLoginRole" class="trusted-login-role">Thiết bị đã được tin cậy trong 30 ngày</div>
+              </div>
             </div>
-          </div>
-
-          <div class="login-field-group">
-            <label for="loginPassword">Mật khẩu</label>
-            <div class="login-input-wrap">
-              <input
-                type="password"
-                id="loginPassword"
-                class="login-input"
-                placeholder="••••••••"
-                value=""
-                required
-              />
-              <button type="button" id="togglePasswordBtn" class="password-toggle-btn" title="Hiện/Ẩn mật khẩu">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                  <circle cx="12" cy="12" r="3"/>
-                </svg>
+            <div class="trusted-login-actions">
+              <button type="button" id="btnTrustedOneTapLogin" class="login-submit-btn" onclick="AppUI.handleTrustedOneTapLogin()">
+                Tiếp tục đăng nhập
+              </button>
+              <button type="button" id="btnSwitchTrustedAccount" class="btn btn-outline trusted-switch-btn" onclick="AppUI.handleSwitchTrustedAccount()">
+                Đổi tài khoản / Hủy ghi nhớ thiết bị này
               </button>
             </div>
           </div>
 
-          <button type="submit" class="login-submit-btn">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
-              <polyline points="10 17 15 12 10 7"/>
-              <line x1="15" y1="12" x2="3" y2="12"/>
-            </svg>
-            Đăng nhập
-          </button>
-        </form>
+          <form id="omsLoginForm" autocomplete="off">
+            <div class="login-field-group">
+              <label for="loginUsername">Tên đăng nhập</label>
+              <div class="login-input-wrap">
+                <input
+                  type="text"
+                  id="loginUsername"
+                  class="login-input"
+                  placeholder="Nhập tên đăng nhập..."
+                  value=""
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="login-field-group">
+              <label for="loginPassword">Mật khẩu</label>
+              <div class="login-input-wrap">
+                <input
+                  type="password"
+                  id="loginPassword"
+                  class="login-input"
+                  placeholder="••••••••"
+                  value=""
+                  required
+                />
+                <button type="button" id="togglePasswordBtn" class="password-toggle-btn" title="Hiện/Ẩn mật khẩu">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" id="btnLoginSubmit" class="login-submit-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                <polyline points="10 17 15 12 10 7"/>
+                <line x1="15" y1="12" x2="3" y2="12"/>
+              </svg>
+              Đăng nhập
+            </button>
+          </form>
+        </div>
+
+        <!-- Bước 2: Nhập mã xác thực 6 chữ số (cùng khung thẻ, 6 ô rời) -->
+        <div id="loginStepOtp" class="auth-step-panel hidden">
+          <div class="auth-step-header">
+            <button type="button" id="btnOtpBackToLogin" class="auth-step-back-btn" onclick="AppUI.cancelOtpToLogin()" title="Quay lại đăng nhập" aria-label="Quay lại đăng nhập">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <h2 class="auth-step-title">Nhập mã xác thực</h2>
+          </div>
+
+          <p id="otpChannelHint" class="otp-channel-hint">Vui lòng nhập mã xác thực 6 chữ số đã gửi tới hộp thư đã đăng ký.</p>
+          <div id="otpErrorBanner" class="login-error-banner hidden"></div>
+
+          <form id="otpVerifyForm" onsubmit="event.preventDefault(); AppUI.handleVerifyOtpSubmit();" autocomplete="off">
+            <input type="hidden" id="otpCodeInput" value="" />
+            <div id="otpDigitGrid" class="otp-digit-grid" role="group" aria-label="Mã xác thực 6 chữ số">
+              <input type="text" class="otp-digit-box tabular-nums" data-otp-index="0" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code" aria-describedby="otpChannelHint" aria-label="Chữ số thứ 1" />
+              <input type="text" class="otp-digit-box tabular-nums" data-otp-index="1" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="off" aria-describedby="otpChannelHint" aria-label="Chữ số thứ 2" />
+              <input type="text" class="otp-digit-box tabular-nums" data-otp-index="2" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="off" aria-describedby="otpChannelHint" aria-label="Chữ số thứ 3" />
+              <input type="text" class="otp-digit-box tabular-nums" data-otp-index="3" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="off" aria-describedby="otpChannelHint" aria-label="Chữ số thứ 4" />
+              <input type="text" class="otp-digit-box tabular-nums" data-otp-index="4" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="off" aria-describedby="otpChannelHint" aria-label="Chữ số thứ 5" />
+              <input type="text" class="otp-digit-box tabular-nums" data-otp-index="5" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="off" aria-describedby="otpChannelHint" aria-label="Chữ số thứ 6" />
+            </div>
+
+            <div class="otp-meta-stacked">
+              <div id="otpCountdownText" class="otp-countdown-text tabular-nums">Hiệu lực còn: 180 giây</div>
+              <div class="otp-resend-row">
+                <span>Chưa nhận được mã xác thực?</span>
+                <button type="button" id="btnResendOtp" class="auth-inline-link-btn" onclick="AppUI.handleResendOtp()">
+                  Gửi lại sau 60s
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" id="btnConfirmOtpSubmit" class="login-submit-btn">Tiếp tục</button>
+          </form>
+        </div>
+
+        <!-- Bước 3: Tin cậy thiết bị này? (luôn có nút < quay lại đăng nhập) -->
+        <div id="loginStepTrust" class="auth-step-panel hidden">
+          <div class="auth-step-header">
+            <button type="button" id="btnTrustBackToLogin" class="auth-step-back-btn" onclick="AppUI.cancelTrustToLogin()" title="Quay lại đăng nhập" aria-label="Quay lại đăng nhập">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <h2 class="auth-step-title">Tin cậy thiết bị này?</h2>
+          </div>
+
+          <p class="auth-step-desc">Chọn mức độ ghi nhớ cho máy tính hoặc trình duyệt hiện tại.</p>
+          <div id="trustErrorBanner" class="login-error-banner hidden"></div>
+
+          <div class="trust-choice-list">
+            <button type="button" class="trust-choice-btn is-primary" data-trust-decision="TRUST_AND_REMEMBER" onclick="AppUI.handleConfirmTrustDecision('TRUST_AND_REMEMBER')">
+              <span class="trust-choice-content">
+                <span class="trust-choice-title">Tin cậy &amp; Ghi nhớ đăng nhập 30 ngày</span>
+                <span class="trust-choice-desc">Cho phép vào nhanh 1 chạm trong 30 ngày tới trên thiết bị này</span>
+              </span>
+            </button>
+            <button type="button" class="trust-choice-btn" data-trust-decision="TRUST_ONLY" onclick="AppUI.handleConfirmTrustDecision('TRUST_ONLY')">
+              <span class="trust-choice-content">
+                <span class="trust-choice-title">Tin cậy thiết bị này (vẫn nhập mật khẩu)</span>
+                <span class="trust-choice-desc">Miễn nhập mã xác thực 6 số cho các lần sau nhưng vẫn yêu cầu mật khẩu</span>
+              </span>
+            </button>
+            <button type="button" class="trust-choice-btn is-muted" data-trust-decision="DECLINE" onclick="AppUI.handleConfirmTrustDecision('DECLINE')">
+              <span class="trust-choice-content">
+                <span class="trust-choice-title">Không tin cậy (chỉ phiên này)</span>
+                <span class="trust-choice-desc">Vào làm việc phiên hiện tại, lần đăng nhập sau vẫn yêu cầu mã 6 chữ số</span>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -2586,11 +2683,11 @@
         <section class="oms-view-section hidden" data-views="staff">
           <div class="odoms-page-wrap staff-page-wrap">
             <div class="staff-layout-grid">
-              <!-- Cột trái: Danh sách nhân sự -->
+              <!-- Khối trên: Danh sách nhân sự -->
               <div class="settings-group staff-list-group">
                 <div class="odoms-group-head">
                   <h3 class="settings-group-title">Danh sách nhân sự</h3>
-                  <p class="odoms-group-subtitle">Quản lý tài khoản và phân quyền truy cập hệ thống ODOMS</p>
+                  <p class="odoms-group-subtitle">Quản lý tài khoản, phân quyền chi tiết và thiết bị tin cậy trên hệ thống ODOMS</p>
                 </div>
                 <div class="settings-group-box staff-table-box">
                   <div class="odoms-table-scroll">
@@ -2599,7 +2696,7 @@
                         <tr>
                           <th class="col-stt">STT</th>
                           <th class="col-staff-name">Họ và tên / Phòng ban</th>
-                          <th class="col-staff-login">Tên đăng nhập</th>
+                          <th class="col-staff-login">Bảo mật tài khoản</th>
                           <th class="col-staff-role">Vai trò</th>
                           <th class="col-staff-shift">Ca trực</th>
                           <th class="col-staff-status">Trạng thái</th>
@@ -2612,62 +2709,73 @@
                 </div>
               </div>
 
-              <!-- Cột phải: Biểu mẫu thêm tài khoản mới -->
+              <!-- Khối dưới: Biểu mẫu thêm tài khoản mới & ma trận phân quyền phẳng 0px -->
               <div class="settings-group staff-form-group no-print">
                 <div class="odoms-group-head">
                   <h3 class="settings-group-title">Thêm tài khoản mới</h3>
-                  <p class="odoms-group-subtitle">Tài khoản tạo mới có thể đăng nhập ODOMS ngay</p>
+                  <p class="odoms-group-subtitle">Chọn vai trò để tự động điền ma trận quyền Xem / Thao tác hoặc tùy chỉnh riêng từng phân hệ</p>
                 </div>
                 <div class="settings-group-box staff-form-box">
                   <div id="userFormFeedback" class="settings-sync-feedback staff-form-feedback hidden" role="status" aria-live="polite"></div>
 
                   <form id="addNewUserForm" class="staff-create-form" autocomplete="off">
-                    <div class="odoms-field">
-                      <label class="odoms-field-label" for="newUserFullName">Họ và tên nhân sự *</label>
-                      <input type="text" id="newUserFullName" class="form-control odoms-ctrl-34" placeholder="VD: Nguyễn Văn Hải" required />
-                    </div>
+                    <div class="staff-form-grid-3">
+                      <div class="odoms-field">
+                        <label class="odoms-field-label" for="newUserFullName">Họ và tên nhân sự *</label>
+                        <input type="text" id="newUserFullName" class="form-control odoms-ctrl-34" placeholder="VD: Nguyễn Văn Hải" required />
+                      </div>
 
-                    <div class="odoms-form-row-2">
                       <div class="odoms-field">
                         <label class="odoms-field-label" for="newUserUsername">Tên đăng nhập *</label>
                         <input type="text" id="newUserUsername" class="form-control odoms-ctrl-34" placeholder="VD: nvhai" required />
                       </div>
+
                       <div class="odoms-field">
                         <label class="odoms-field-label" for="newUserPassword">Mật khẩu *</label>
-                        <input type="text" id="newUserPassword" class="form-control odoms-ctrl-34" placeholder="VD: nvhai123" required />
+                        <input type="password" id="newUserPassword" class="form-control odoms-ctrl-34" placeholder="Nhập mật khẩu khởi tạo" required />
+                      </div>
+
+                      <div class="odoms-field">
+                        <label class="odoms-field-label" for="newUserRole">Vai trò</label>
+                        <select id="newUserRole" class="form-control odoms-ctrl-34" onchange="AppUI.handleRoleSelectChange(this.value)">
+                          <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
+                          <option value="Chuyên viên Vận hành">Chuyên viên Vận hành</option>
+                          <option value="Quản lý kho">Quản lý kho</option>
+                          <option value="Nhân viên Vận đơn / Đóng gói">Nhân viên Vận đơn / Đóng gói</option>
+                          <option value="Chuyên viên Giao nhận / Vận chuyển">Chuyên viên Giao nhận / Vận chuyển</option>
+                          <option value="Chuyên viên Phân tích & Báo cáo">Chuyên viên Phân tích &amp; Báo cáo</option>
+                          <option value="Khác">Khác</option>
+                        </select>
+                        <div id="customRoleWrap" class="hidden odoms-sub-field">
+                          <input
+                            type="text"
+                            id="newUserCustomRole"
+                            class="form-control odoms-ctrl-34"
+                            placeholder="Nhập chức danh khác"
+                            aria-label="Nhập chức danh khác"
+                          />
+                        </div>
+                      </div>
+
+                      <div class="odoms-field">
+                        <label class="odoms-field-label" for="newUserDept">Bộ phận</label>
+                        <input type="text" id="newUserDept" class="form-control odoms-ctrl-34" value="Phòng Vận hành Đa kênh" />
+                      </div>
+
+                      <div class="odoms-field">
+                        <label class="odoms-field-label" for="newUserShift">Ca làm việc</label>
+                        <input type="text" id="newUserShift" class="form-control odoms-ctrl-34" value="Ca Hành chính (08:00 - 17:00)" />
                       </div>
                     </div>
 
                     <div class="odoms-field">
-                      <label class="odoms-field-label" for="newUserRole">Vai trò</label>
-                      <select id="newUserRole" class="form-control odoms-ctrl-34" onchange="AppUI.handleRoleSelectChange(this.value)">
-                        <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
-                        <option value="Chuyên viên Vận hành">Chuyên viên Vận hành</option>
-                        <option value="Quản lý kho">Quản lý kho</option>
-                        <option value="Chuyên viên CSKH">Chuyên viên CSKH</option>
-                        <option value="Chuyên viên Đổi trả">Chuyên viên Đổi trả</option>
-                        <option value="Kế toán">Kế toán</option>
-                        <option value="Khác">Khác</option>
-                      </select>
-                      <div id="customRoleWrap" class="hidden odoms-sub-field">
-                        <input
-                          type="text"
-                          id="newUserCustomRole"
-                          class="form-control odoms-ctrl-34"
-                          placeholder="Nhập chức danh khác"
-                          aria-label="Nhập chức danh khác"
-                        />
-                      </div>
+                      <label class="odoms-field-label" for="newUserVerifyChannel">Kênh nhận mã xác thực thiết bị lạ (Gmail hoặc mã nhận tin Telegram)</label>
+                      <input type="text" id="newUserVerifyChannel" class="form-control odoms-ctrl-34" placeholder="VD: tenban@gmail.com hoặc 123456789" />
                     </div>
 
                     <div class="odoms-field">
-                      <label class="odoms-field-label" for="newUserDept">Bộ phận</label>
-                      <input type="text" id="newUserDept" class="form-control odoms-ctrl-34" value="Phòng Vận hành Đa kênh" />
-                    </div>
-
-                    <div class="odoms-field">
-                      <label class="odoms-field-label" for="newUserShift">Ca làm việc</label>
-                      <input type="text" id="newUserShift" class="form-control odoms-ctrl-34" value="Ca Hành chính (08:00 - 17:00)" />
+                      <label class="odoms-field-label">Ma trận phân quyền chi tiết (Xem / Thao tác theo từng phân hệ)</label>
+                      <div id="newUserPermMatrixBox" class="perm-matrix-wrap"></div>
                     </div>
 
                     <button type="submit" class="btn btn-primary odoms-btn-34 staff-submit-btn">
@@ -2793,7 +2901,7 @@
                 <div id="logsCodeLegendGrid" class="logs-legend-grid"></div>
               </div>
 
-              <!-- Chế độ 1: Bảng danh sách gọn 5 cột (phân trang cố định 10 dòng / trang) -->
+              <!-- Chế độ 1: Bảng danh sách gọn 6 cột (phân trang cố định 10 dòng / trang) -->
               <div id="logsListViewBox" class="settings-group-box logs-table-box">
                 <div class="odoms-table-scroll">
                   <table class="wms-table odoms-flat-table unified-logs-table">
@@ -2803,6 +2911,7 @@
                         <th class="col-ulog-event">Sự kiện</th>
                         <th class="col-ulog-actor">Người thực hiện</th>
                         <th class="col-ulog-time">Thời gian</th>
+                        <th class="col-ulog-network">Địa chỉ mạng truy cập</th>
                         <th class="col-ulog-status">Trạng thái</th>
                       </tr>
                     </thead>
@@ -2843,7 +2952,7 @@
                 </div>
               </div>
 
-              <!-- Chế độ 2: Khung chi tiết chuyển đổi tại chỗ (chỉ mở cho quản trị hệ thống dttd / lhmt) -->
+              <!-- Chế độ 2: Khung chi tiết chuyển đổi tại chỗ (chỉ mở cho quản trị viên hệ thống) -->
               <div id="logsDetailViewBox" class="settings-group-box logs-detail-box hidden" role="region" aria-label="Chi tiết sự kiện nhật ký hệ thống">
                 <div id="logsDetailContent"></div>
               </div>
@@ -3820,10 +3929,10 @@
   </div>
 
   <!-- Nạp các module JavaScript -->
-  <script src="js/mock_data.js?v=20261124_v42"></script>
-  <script src="js/oms_engine.js?v=20261124_v42"></script>
-  <script src="js/excel_handler.js?v=20261124_v42"></script>
-  <script src="js/app.js?v=20261124_v42"></script>
+  <script src="js/mock_data.js?v=20261124_v43"></script>
+  <script src="js/oms_engine.js?v=20261124_v43"></script>
+  <script src="js/excel_handler.js?v=20261124_v43"></script>
+  <script src="js/app.js?v=20261124_v43"></script>
 
   <!-- HỘP THOẠI HÀNH TRÌNH GIAO NHẬN PHẲNG 0PX (#shippingMapModal, v33) -->
   <div id="shippingMapModal" class="modal-backdrop odoms-flat-modal-backdrop ship-map-modal-backdrop" onclick="if(event.target===this) AppUI.closeShippingMapModal()">
@@ -3897,13 +4006,13 @@
     </div>
   </div>
 
-  <!-- MODAL CHỈNH SỬA THÔNG TIN NHÂN SỰ -->
+  <!-- MODAL CHỈNH SỬA THÔNG TIN NHÂN SỰ (2 TAB PHẲNG 0PX) -->
   <div id="editUserModal" class="modal-backdrop odoms-flat-modal-backdrop" onclick="if(event.target===this) AppUI.closeEditUserModal()">
-    <div class="modal-dialog odoms-flat-modal odoms-flat-modal-lg" role="dialog" aria-modal="true" aria-labelledby="editUserModalTitle">
+    <div class="modal-dialog odoms-flat-modal odoms-flat-modal-xl" role="dialog" aria-modal="true" aria-labelledby="editUserModalTitle">
       <div class="odoms-modal-header">
         <div class="odoms-modal-title-group">
-          <h3 id="editUserModalTitle" class="odoms-modal-title">Chỉnh sửa thông tin nhân sự</h3>
-          <p class="odoms-modal-subtitle">Cập nhật hồ sơ tài khoản nhân sự truy cập hệ thống ODOMS</p>
+          <h3 id="editUserModalTitle" class="odoms-modal-title">Chỉnh sửa hồ sơ &amp; phân quyền nhân sự</h3>
+          <p class="odoms-modal-subtitle">Cập nhật thông tin tài khoản, ma trận quyền Xem / Thao tác và quản lý thiết bị tin cậy</p>
         </div>
         <button type="button" class="odoms-modal-close-btn" onclick="AppUI.closeEditUserModal()" title="Đóng hộp thoại" aria-label="Đóng hộp thoại">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -3913,65 +4022,99 @@
         </button>
       </div>
 
+      <div class="odoms-modal-tabs-bar" role="tablist">
+        <button type="button" id="btnEditTabPerms" class="odoms-modal-tab-btn is-active" onclick="AppUI.switchEditUserTab('perms')">
+          Hồ sơ &amp; Phân quyền
+        </button>
+        <button type="button" id="btnEditTabDevices" class="odoms-modal-tab-btn" onclick="AppUI.switchEditUserTab('devices')">
+          Thiết bị tin cậy
+        </button>
+      </div>
+
       <form id="editUserForm" onsubmit="event.preventDefault(); AppUI.saveEditUser();">
-        <input type="hidden" id="editOriginalUsername" />
+        <input type="hidden" id="editTargetUserId" />
 
         <div class="odoms-modal-body">
-          <div class="odoms-modal-grid-2">
-            <div class="odoms-field odoms-col-span-2">
-              <label class="odoms-field-label" for="editFullName">Họ và tên nhân sự *</label>
-              <input type="text" id="editFullName" class="form-control odoms-ctrl-34" placeholder="VD: Nguyễn Văn An" required />
-            </div>
+          <div id="editUserTabPermsPanel">
+            <div class="odoms-modal-grid-2">
+              <div class="odoms-field odoms-col-span-2">
+                <label class="odoms-field-label" for="editFullName">Họ và tên nhân sự *</label>
+                <input type="text" id="editFullName" class="form-control odoms-ctrl-34" placeholder="VD: Nguyễn Văn An" required />
+              </div>
 
-            <div class="odoms-field">
-              <label class="odoms-field-label" for="editUsername">Tên đăng nhập *</label>
-              <input type="text" id="editUsername" class="form-control odoms-ctrl-34" placeholder="VD: nvan" required />
-            </div>
+              <div class="odoms-field">
+                <label class="odoms-field-label" for="editUsername">Tên đăng nhập (để trống nếu giữ nguyên)</label>
+                <input type="text" id="editUsername" class="form-control odoms-ctrl-34" placeholder="Nhập nếu đổi tên đăng nhập hoặc cấp lại mật khẩu" />
+              </div>
 
-            <div class="odoms-field">
-              <label class="odoms-field-label" for="editPassword">Mật khẩu *</label>
-              <input type="text" id="editPassword" class="form-control odoms-ctrl-34" placeholder="Nhập mật khẩu" required />
-            </div>
+              <div class="odoms-field">
+                <label class="odoms-field-label" for="editPassword">Mật khẩu mới (để trống nếu giữ nguyên)</label>
+                <input type="password" id="editPassword" class="form-control odoms-ctrl-34" placeholder="Để trống nếu giữ nguyên mật khẩu cũ" />
+              </div>
 
-            <div class="odoms-field">
-              <label class="odoms-field-label" for="editRole">Vai trò</label>
-              <select id="editRole" class="form-control odoms-ctrl-34" onchange="AppUI.handleEditRoleChange()">
-                <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
-                <option value="Chuyên viên Vận hành">Chuyên viên Vận hành</option>
-                <option value="Quản lý kho">Quản lý kho</option>
-                <option value="Chuyên viên CSKH">Chuyên viên CSKH</option>
-                <option value="Chuyên viên Đổi trả">Chuyên viên Đổi trả</option>
-                <option value="Kế toán">Kế toán</option>
-                <option value="Khác">Khác</option>
-              </select>
-            </div>
+              <div class="odoms-field">
+                <label class="odoms-field-label" for="editRole">Vai trò</label>
+                <select id="editRole" class="form-control odoms-ctrl-34" onchange="AppUI.handleEditRoleChange()">
+                  <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
+                  <option value="Chuyên viên Vận hành">Chuyên viên Vận hành</option>
+                  <option value="Quản lý kho">Quản lý kho</option>
+                  <option value="Nhân viên Vận đơn / Đóng gói">Nhân viên Vận đơn / Đóng gói</option>
+                  <option value="Chuyên viên Giao nhận / Vận chuyển">Chuyên viên Giao nhận / Vận chuyển</option>
+                  <option value="Chuyên viên Phân tích & Báo cáo">Chuyên viên Phân tích &amp; Báo cáo</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </div>
 
-            <div id="editCustomRoleWrap" class="odoms-field" style="display:none;">
-              <label class="odoms-field-label" for="editCustomRoleInput">Nhập chức danh khác *</label>
-              <input type="text" id="editCustomRoleInput" class="form-control odoms-ctrl-34" placeholder="Nhập chức danh khác" />
-            </div>
+              <div id="editCustomRoleWrap" class="odoms-field" style="display:none;">
+                <label class="odoms-field-label" for="editCustomRoleInput">Nhập chức danh khác *</label>
+                <input type="text" id="editCustomRoleInput" class="form-control odoms-ctrl-34" placeholder="Nhập chức danh khác" />
+              </div>
 
-            <div class="odoms-field">
-              <label class="odoms-field-label" for="editDepartment">Bộ phận</label>
-              <input type="text" id="editDepartment" class="form-control odoms-ctrl-34" placeholder="VD: Phòng Vận hành Đa kênh" />
-            </div>
+              <div class="odoms-field">
+                <label class="odoms-field-label" for="editDepartment">Bộ phận</label>
+                <input type="text" id="editDepartment" class="form-control odoms-ctrl-34" placeholder="VD: Phòng Vận hành Đa kênh" />
+              </div>
 
-            <div class="odoms-field odoms-col-span-2">
-              <label class="odoms-field-label" for="editShift">Ca làm việc</label>
-              <select id="editShift" class="form-control odoms-ctrl-34">
-                <option value="Ca Hành chính (08:00 - 17:00)">Ca Hành chính (08:00 - 17:00)</option>
-                <option value="Ca Sáng (07:30 - 16:30)">Ca Sáng (07:30 - 16:30)</option>
-                <option value="Ca Chiều (13:00 - 21:00)">Ca Chiều (13:00 - 21:00)</option>
-                <option value="Ca Tối (17:00 - 01:00)">Ca Tối (17:00 - 01:00)</option>
-                <option value="Toàn thời gian (Cứu hộ hệ thống)">Toàn thời gian (Cứu hộ hệ thống)</option>
-              </select>
+              <div class="odoms-field">
+                <label class="odoms-field-label" for="editShift">Ca làm việc</label>
+                <select id="editShift" class="form-control odoms-ctrl-34">
+                  <option value="Ca Hành chính (08:00 - 17:00)">Ca Hành chính (08:00 - 17:00)</option>
+                  <option value="Ca Sáng (07:30 - 16:30)">Ca Sáng (07:30 - 16:30)</option>
+                  <option value="Ca Chiều (13:00 - 21:00)">Ca Chiều (13:00 - 21:00)</option>
+                  <option value="Ca Tối (17:00 - 01:00)">Ca Tối (17:00 - 01:00)</option>
+                  <option value="Toàn thời gian (Điều phối hệ thống)">Toàn thời gian (Điều phối hệ thống)</option>
+                </select>
+              </div>
+
+              <div class="odoms-field odoms-col-span-2">
+                <label class="odoms-field-label" for="editVerifyChannel">Kênh nhận mã xác thực thiết bị lạ (Gmail hoặc mã nhận tin Telegram)</label>
+                <input type="text" id="editVerifyChannel" class="form-control odoms-ctrl-34" placeholder="VD: tenban@gmail.com hoặc 123456789" />
+              </div>
+
+              <div class="odoms-field odoms-col-span-2">
+                <label class="odoms-field-label">Ma trận phân quyền chi tiết (Xem / Thao tác theo từng phân hệ)</label>
+                <div id="editUserPermMatrixBox" class="perm-matrix-wrap"></div>
+              </div>
             </div>
+          </div>
+
+          <div id="editUserTabDevicesPanel" class="hidden">
+            <div class="devices-panel-head">
+              <div>
+                <h4 class="devices-panel-title">Danh sách thiết bị đã đánh dấu tin cậy</h4>
+                <p class="devices-panel-subtitle">Thu hồi từng máy trạm hoặc đăng xuất khỏi toàn bộ thiết bị đang đăng nhập</p>
+              </div>
+              <button type="button" id="btnRevokeAllUserDevices" class="btn btn-danger odoms-btn-34" onclick="AppUI.handleRevokeAllDevices()">
+                Đăng xuất khỏi mọi thiết bị
+              </button>
+            </div>
+            <div id="editUserDevicesList" class="trusted-devices-list"></div>
           </div>
         </div>
 
         <div class="odoms-modal-footer">
           <button type="button" class="btn btn-outline odoms-btn-34" onclick="AppUI.closeEditUserModal()">Đóng</button>
-          <button type="submit" class="btn btn-primary odoms-btn-34">
+          <button type="submit" id="btnSaveEditUser" class="btn btn-primary odoms-btn-34">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
               <polyline points="17 21 17 13 7 13 7 21"/>

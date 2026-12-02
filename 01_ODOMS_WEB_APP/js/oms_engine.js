@@ -3,127 +3,439 @@
 // Lưu trữ tại: S:\HTTT\01_ODOMS_WEB_APP\js\oms_engine.js
 // ============================================================================
 
+// ============================================================================
+// HÀM BĂM SHA-256 THUẦN JAVASCRIPT (CHUẨN UTF-8, CHẠY ỔN ĐỊNH TRÊN file:///)
+// ============================================================================
+window.odomsSha256Hex = function odomsSha256Hex(inputStr) {
+  const str = String(inputStr === null || inputStr === undefined ? "" : inputStr);
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    let code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      const next = str.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        code = ((code - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+        i++;
+      }
+    }
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0x10000) {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f)
+      );
+    }
+  }
+
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while ((bytes.length % 64) !== 56) bytes.push(0);
+  const hiLen = Math.floor(bitLen / 0x100000000);
+  const loLen = bitLen >>> 0;
+  bytes.push((hiLen >>> 24) & 0xff, (hiLen >>> 16) & 0xff, (hiLen >>> 8) & 0xff, hiLen & 0xff);
+  bytes.push((loLen >>> 24) & 0xff, (loLen >>> 16) & 0xff, (loLen >>> 8) & 0xff, loLen & 0xff);
+
+  const rotr = (v, n) => (v >>> n) | (v << (32 - n));
+  const W = new Array(64);
+  for (let offset = 0; offset < bytes.length; offset += 64) {
+    for (let t = 0; t < 16; t++) {
+      const b = offset + t * 4;
+      W[t] = ((bytes[b] << 24) | (bytes[b + 1] << 16) | (bytes[b + 2] << 8) | bytes[b + 3]) >>> 0;
+    }
+    for (let t = 16; t < 64; t++) {
+      const s0 = (rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ (W[t - 15] >>> 3)) >>> 0;
+      const s1 = (rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ (W[t - 2] >>> 10)) >>> 0;
+      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let t = 0; t < 64; t++) {
+      const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+      const ch = ((e & f) ^ ((~e) & g)) >>> 0;
+      const temp1 = (h + S1 + ch + K[t] + W[t]) >>> 0;
+      const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0;
+    H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+    H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map((w) => ("00000000" + w.toString(16)).slice(-8)).join("");
+};
+
+// ============================================================================
+// BẢNG QUYỀN CHI TIẾT CHUẨN 6 VAI TRÒ ODOMS
+// ============================================================================
+window.ODOMS_STANDARD_ROLES = [
+  "Chuyên viên Điều phối",
+  "Chuyên viên Vận hành",
+  "Quản lý kho",
+  "Nhân viên Vận đơn / Đóng gói",
+  "Chuyên viên Giao nhận / Vận chuyển",
+  "Chuyên viên Phân tích & Báo cáo"
+];
+
+window.ODOMS_PERM_MODULES = [
+  { key: "dashboard", label: "Tổng Quan", defaultView: true },
+  { key: "inventory", label: "Kho", defaultView: true },
+  { key: "ingest", label: "Tiếp nhận / Gom đơn", defaultView: true },
+  { key: "qr_api", label: "Vận đơn", defaultView: true },
+  { key: "shipping", label: "Vận chuyển đơn", defaultView: true },
+  { key: "revenue_analytics", label: "Doanh thu", defaultView: true },
+  { key: "reports", label: "Báo cáo", defaultView: true },
+  { key: "staff", label: "Nhân sự", defaultView: false },
+  { key: "logs", label: "Nhật ký", defaultView: false }
+];
+
+window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role, isRoot = false) {
+  if (isRoot) {
+    return {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: true, channels: true }
+    };
+  }
+  const r = String(role || "").trim();
+  if (/^Chuyên viên Vận hành$/i.test(r)) {
+    return {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: true }
+    };
+  }
+  return {
+    dashboard: { view: true, act: false },
+    inventory: { view: true, act: r === "Quản lý kho" },
+    ingest: { view: true, act: r === "Chuyên viên Điều phối" },
+    qr_api: { view: true, act: r === "Nhân viên Vận đơn / Đóng gói" },
+    shipping: { view: true, act: r === "Chuyên viên Giao nhận / Vận chuyển" },
+    revenue_analytics: { view: true, act: r === "Chuyên viên Phân tích & Báo cáo" },
+    reports: { view: true, act: r === "Chuyên viên Phân tích & Báo cáo" },
+    staff: { view: false, act: false },
+    logs: { view: false, act: false },
+    settings: {
+      view: true,
+      theme: true,
+      sandbox: true,
+      sync: true,
+      cloudUrl: false,
+      channels: r === "Chuyên viên Điều phối"
+    }
+  };
+};
+
+window.getEmptyCustomPermissions = function getEmptyCustomPermissions() {
+  return {
+    dashboard: { view: false, act: false },
+    inventory: { view: false, act: false },
+    ingest: { view: false, act: false },
+    qr_api: { view: false, act: false },
+    shipping: { view: false, act: false },
+    revenue_analytics: { view: false, act: false },
+    reports: { view: false, act: false },
+    staff: { view: false, act: false },
+    logs: { view: false, act: false },
+    settings: { view: true, theme: true, sandbox: true, sync: false, cloudUrl: false, channels: false }
+  };
+};
+
+window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, isRoot = false) {
+  if (isRoot) {
+    return window.getDefaultPermissionsForRole(role, true);
+  }
+  let parsed = raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed && trimmed.charAt(0) === "{") {
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (e) {
+        parsed = null;
+      }
+    } else {
+      parsed = null;
+    }
+  }
+  const defaults = window.getDefaultPermissionsForRole(role, false);
+  if (!parsed || typeof parsed !== "object") {
+    return defaults;
+  }
+  const out = {};
+  window.ODOMS_PERM_MODULES.forEach((m) => {
+    const src = parsed[m.key];
+    const def = defaults[m.key];
+    if (src && typeof src === "object") {
+      const act = Boolean(src.act);
+      const view = act || Boolean(src.view);
+      out[m.key] = { view, act };
+    } else {
+      out[m.key] = { view: Boolean(def.view), act: Boolean(def.act) };
+    }
+  });
+  const sSrc = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : defaults.settings;
+  out.settings = {
+    view: sSrc.view !== false,
+    theme: sSrc.theme !== false,
+    sandbox: sSrc.sandbox !== false,
+    sync: sSrc.sync !== false,
+    cloudUrl: Boolean(sSrc.cloudUrl),
+    channels: Boolean(sSrc.channels)
+  };
+  return out;
+};
+
 class UserAuthManager {
   constructor() {
-    this.STORAGE_USERS_KEY = "ODOMS_USERS_V3";
+    this.STORAGE_USERS_KEY = "ODOMS_STAFF_PROFILES_V5";
+    this.LEGACY_USERS_KEY = "ODOMS_USERS_V3";
     this.STORAGE_LOGS_KEY = "ODOMS_ACCESS_LOGS_V3";
+    this.STORAGE_LOGS_CLEAN_FLAG = "ODOMS_LOGS_CLEANED_V5";
     this.SESSION_USER_KEY = "ODOMS_ACTIVE_SESSION_V3";
+    this.DEVICE_ID_KEY = "ODOMS_DEVICE_ID_V5";
+    this.TRUSTED_DEVICE_KEY = "ODOMS_TRUSTED_DEVICE_V5";
+    this.IP_CACHE_KEY = "ODOMS_CLIENT_IP_CACHE_V1";
+    this.IP_CACHE_TTL_MS = 10 * 60 * 1000;
 
+    this.purgeLegacyPlaintextUsers();
     this.users = this.loadUsers();
     this.accessLogs = this.loadAccessLogs();
     this.currentUser = this.loadActiveSession();
+    this.currentNetworkAddress = "Không xác định";
+    this._ipLookupPromise = null;
+  }
+
+  purgeLegacyPlaintextUsers() {
+    try {
+      if (localStorage.getItem(this.LEGACY_USERS_KEY) !== null) {
+        localStorage.removeItem(this.LEGACY_USERS_KEY);
+      }
+      const legacySessionKey = ["ODOMS", "SESSION", "USER"].join("_");
+      if (localStorage.getItem(legacySessionKey) !== null) {
+        localStorage.removeItem(legacySessionKey);
+      }
+    } catch (e) {}
+  }
+
+  getDeviceId() {
+    try {
+      let id = localStorage.getItem(this.DEVICE_ID_KEY);
+      if (!id) {
+        id = "DEV-" + window.odomsSha256Hex(Date.now() + ":" + Math.random()).slice(0, 16);
+        localStorage.setItem(this.DEVICE_ID_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      if (!this._fallbackDeviceId) {
+        this._fallbackDeviceId = "DEV-" + window.odomsSha256Hex(String(Date.now())).slice(0, 16);
+      }
+      return this._fallbackDeviceId;
+    }
+  }
+
+  getDeviceLabel() {
+    try {
+      const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+      if (/Edg\//i.test(ua)) return "Trình duyệt Edge trên máy trạm";
+      if (/Chrome\//i.test(ua)) return "Trình duyệt Chrome trên máy trạm";
+      if (/Firefox\//i.test(ua)) return "Trình duyệt Firefox trên máy trạm";
+      if (/Safari\//i.test(ua)) return "Trình duyệt Safari trên máy trạm";
+    } catch (e) {}
+    return "Trình duyệt máy trạm ODOMS";
+  }
+
+  getTrustedDeviceRecord() {
+    try {
+      const raw = localStorage.getItem(this.TRUSTED_DEVICE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.userId || !parsed.deviceTrustToken) return null;
+      if (parsed.expiresAt && Number(parsed.expiresAt) > 0 && Number(parsed.expiresAt) <= Date.now()) {
+        localStorage.removeItem(this.TRUSTED_DEVICE_KEY);
+        return null;
+      }
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  saveTrustedDeviceRecord(rec) {
+    try {
+      if (rec && rec.userId && rec.deviceTrustToken) {
+        localStorage.setItem(
+          this.TRUSTED_DEVICE_KEY,
+          JSON.stringify({
+            userId: rec.userId,
+            fullName: rec.fullName || "Nhân sự ODOMS",
+            avatar: rec.avatar || "NS",
+            role: rec.role || "",
+            maskedChannel: rec.maskedChannel || "",
+            deviceId: this.getDeviceId(),
+            deviceTrustToken: rec.deviceTrustToken,
+            expiresAt: rec.expiresAt || Date.now() + 30 * 24 * 60 * 60 * 1000
+          })
+        );
+      } else {
+        localStorage.removeItem(this.TRUSTED_DEVICE_KEY);
+      }
+    } catch (e) {}
+  }
+
+  clearTrustedDeviceRecord() {
+    this.saveTrustedDeviceRecord(null);
+  }
+
+  sanitizeClientProfile(u) {
+    if (!u || typeof u !== "object") return null;
+    const isHidden = Boolean(u.isHiddenBackup);
+    const isRoot = Boolean(u.isRoot);
+    const roleStr = String(u.role || "Chuyên viên Điều phối").trim();
+    const fullName = isHidden ? "Quản trị hệ thống" : String(u.fullName || "").trim();
+    return {
+      id: String(u.id || "").trim(),
+      fullName,
+      avatar: isHidden ? "AD" : String(u.avatar || this.generateAvatarInitials(fullName)),
+      role: roleStr,
+      department: String(u.department || "Phòng Vận hành Đa kênh").trim(),
+      shift: String(u.shift || "Ca Hành chính (08:00 - 17:00)").trim(),
+      status: String(u.status || "ACTIVE").toUpperCase(),
+      isRoot,
+      isHiddenBackup: isHidden,
+      verifyChannel: String(u.verifyChannel || "").trim(),
+      permissions: window.normalizeUserPermissions(u.permissions, roleStr, isRoot),
+      suspendUntil: String(u.suspendUntil || "").trim(),
+      suspendReason: String(u.suspendReason || "").trim(),
+      createdAt: String(u.createdAt || "").trim()
+    };
   }
 
   loadUsers() {
+    const fallbackDefaults = (window.DEFAULT_OMS_STAFF_PROFILES || window.DEFAULT_OMS_USERS || []).map((u) =>
+      this.sanitizeClientProfile(u)
+    );
     try {
       const raw = localStorage.getItem(this.STORAGE_USERS_KEY);
       if (raw) {
-        let parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Đảm bảo 2 tài khoản quản trị cao nhất dttd và lhmt luôn tồn tại
-          const hasDttd = parsed.some((u) => u.username.toLowerCase() === "dttd");
-          const hasLhmt = parsed.some((u) => u.username.toLowerCase() === "lhmt");
-          if (!hasDttd || !hasLhmt) {
-            const defaults = JSON.parse(JSON.stringify(window.DEFAULT_OMS_USERS));
-            this.saveUsers(defaults);
-            return defaults;
+          const clean = parsed
+            .map((u) => this.sanitizeClientProfile(u))
+            .filter((u) => u && u.id && !u.isHiddenBackup);
+          if (clean.length >= 1) {
+            return clean;
           }
-          // Bổ sung các tài khoản mặc định mới (ntqg, nttn) nếu chưa có trong LocalStorage
-          window.DEFAULT_OMS_USERS.forEach((def) => {
-            if (!parsed.some((u) => u.username.toLowerCase() === def.username.toLowerCase())) {
-              parsed.push(JSON.parse(JSON.stringify(def)));
-            }
-          });
-          // Đồng bộ lại cờ bảo mật và vai trò chuẩn hóa cho các tài khoản
-          parsed.forEach((u) => {
-            if (u.username.toLowerCase() === "lhmt") {
-              u.isHiddenBackup = true;
-              u.isRoot = true;
-              u.role = "Chuyên viên Vận hành (Dự phòng)";
-              u.fullName = "Lê Hoàng Minh Trung";
-              u.department = "Phòng Vận hành Đa kênh";
-            }
-            if (u.username.toLowerCase() === "dttd") {
-              u.isRoot = true;
-              u.isHiddenBackup = false;
-              u.role = "Chuyên viên Vận hành";
-              u.fullName = "Đỗ Thị Thuỳ Dung";
-              u.department = "Phòng Vận hành Đa kênh";
-            }
-            if (u.username.toLowerCase() === "ntqg") {
-              u.role = "Chuyên viên Điều phối";
-              u.department = "Phòng Điều phối Đơn hàng";
-            }
-            if (u.username.toLowerCase() === "nttn") {
-              u.role = "Quản lý kho";
-              u.department = "Bộ phận Kho Vận";
-            }
-          });
-          this.saveUsers(parsed);
-          return parsed;
         }
       }
     } catch (e) {
-      console.warn("LocalStorage không khả dụng, sử dụng bộ nhớ phiên:", e);
+      console.warn("Bộ nhớ trình duyệt không khả dụng, dùng hồ sơ mặc định:", e);
     }
-    const defaults = JSON.parse(JSON.stringify(window.DEFAULT_OMS_USERS));
-    this.saveUsers(defaults);
-    return defaults;
+    this.saveUsers(fallbackDefaults, { skipCloudSync: true });
+    return fallbackDefaults;
   }
 
-  saveUsers(usersList, options = {}) {
-    this.users = usersList || this.users;
-    const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
-    if (isSandbox) {
+  saveUsers(usersList) {
+    const clean = (Array.isArray(usersList) ? usersList : this.users || [])
+      .map((u) => this.sanitizeClientProfile(u))
+      .filter((u) => u && !u.isHiddenBackup);
+    this.users = clean;
+    if (window.cloudSync && window.cloudSync.isSandboxMode) {
       return;
     }
     try {
       localStorage.setItem(this.STORAGE_USERS_KEY, JSON.stringify(this.users));
-      if (!options.skipCloudSync && window.cloudSync && !window.cloudSync.isPulling) {
-        window.cloudSync.scheduleCloudPush("USERS_RBAC_SYNC");
+    } catch (e) {}
+  }
+
+  cleanLegacyAccessLogsList(rawList) {
+    const legacyUserHash = "1db41e2d5e6c8278d36e6a04d5e6d110d4752083091f6044d0b55e3f14e3c177";
+    const legacyNameHash = "28c8afadd5e215ee7bde9437696a3747d58408f43d86ee43783634279307df10";
+    return (Array.isArray(rawList) ? rawList : []).filter((l) => {
+      if (!l) return false;
+      const uStr = String(l.username || "").trim().toLowerCase();
+      const nStr = String(l.fullName || "").trim().toLowerCase();
+      const aStr = String(l.action || "").trim().toLowerCase();
+      if (
+        (uStr && window.odomsSha256Hex(uStr) === legacyUserHash) ||
+        (nStr && window.odomsSha256Hex(nStr) === legacyNameHash)
+      ) {
+        return false;
       }
-    } catch (e) {
-      // Ignore storage error
-    }
+      if (
+        (l.isHiddenBackup === true || uStr === "sys-admin") &&
+        (l.isLoginEvent === true || /đăng nhập|đăng xuất|xác thực phiên/i.test(aStr))
+      ) {
+        return false;
+      }
+      return true;
+    });
   }
 
   loadAccessLogs() {
     try {
       const raw = localStorage.getItem(this.STORAGE_LOGS_KEY);
       if (raw) {
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        const cleaned = this.cleanLegacyAccessLogsList(parsed);
+        if (!localStorage.getItem(this.STORAGE_LOGS_CLEAN_FLAG) || cleaned.length !== (parsed || []).length) {
+          localStorage.setItem(this.STORAGE_LOGS_CLEAN_FLAG, "1");
+          localStorage.setItem(this.STORAGE_LOGS_KEY, JSON.stringify(cleaned));
+        }
+        return cleaned;
       }
-    } catch (e) {
-      // Ignore
-    }
+    } catch (e) {}
     const initialLogs = [
       {
         id: "LOG-INIT-1",
         time: this.formatNow(),
-        username: "dttd",
+        username: "USR-001",
         fullName: "Đỗ Thị Thuỳ Dung",
         role: "Chuyên viên Vận hành",
         action: "Khởi tạo hệ thống ODOMS & Cấu hình tồn kho",
-        ip: "192.168.1.10 (Máy trạm vận hành)",
-        status: "SUCCESS"
-      },
-      {
-        id: "LOG-INIT-2",
-        time: this.formatNow(),
-        username: "lhmt",
-        fullName: "Lê Hoàng Minh Trung",
-        role: "Chuyên viên Vận hành (Dự phòng)",
-        action: "Kiểm tra kết nối 5 kênh TMĐT",
-        ip: "192.168.1.24 (Máy trạm ODOMS)",
+        ip: "Không xác định",
         status: "SUCCESS"
       }
     ];
-    this.saveAccessLogs(initialLogs);
+    this.saveAccessLogs(initialLogs, { skipCloudSync: true });
     return initialLogs;
   }
 
   saveAccessLogs(logsList, options = {}) {
-    this.accessLogs = logsList || this.accessLogs;
+    this.accessLogs = this.cleanLegacyAccessLogsList(logsList || this.accessLogs);
     const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
     if (isSandbox) {
       return;
@@ -133,40 +445,60 @@ class UserAuthManager {
       if (!options.skipCloudSync && window.cloudSync && !window.cloudSync.isPulling) {
         window.cloudSync.scheduleCloudPush("AUDIT_LOGS_SYNC");
       }
-    } catch (e) {
-      // Ignore
-    }
+    } catch (e) {}
   }
 
   loadActiveSession() {
     try {
       const raw = sessionStorage.getItem(this.SESSION_USER_KEY);
       if (raw) {
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id) {
+          const clean = this.sanitizeClientProfile(parsed);
+          clean.sessionToken = String(parsed.sessionToken || "");
+          return clean;
+        }
       }
-    } catch (e) {
-      // Ignore
-    }
+    } catch (e) {}
     return null;
   }
 
-  saveActiveSession(user) {
-    this.currentUser = user;
-    try {
-      if (user) {
-        sessionStorage.setItem(this.SESSION_USER_KEY, JSON.stringify(user));
-      } else {
+  saveActiveSession(user, sessionToken = "") {
+    if (user && user.id) {
+      const clean = this.sanitizeClientProfile(user);
+      clean.sessionToken = String(sessionToken || user.sessionToken || "");
+      this.currentUser = clean;
+      try {
+        sessionStorage.setItem(this.SESSION_USER_KEY, JSON.stringify(clean));
+      } catch (e) {}
+    } else {
+      this.currentUser = null;
+      try {
         sessionStorage.removeItem(this.SESSION_USER_KEY);
-      }
-    } catch (e) {
-      // Ignore
+      } catch (e) {}
     }
   }
 
-  // Tạo chữ viết tắt Avatar từ Họ tên (VD: "Đỗ Thị Thuỳ Dung" -> "TD", "Lê Hoàng Minh Trung" -> "MT")
+  applyAuthenticatedSession(userProfile, sessionToken = "") {
+    if (!userProfile || !userProfile.id) return null;
+    this.saveActiveSession(userProfile, sessionToken);
+    if (!userProfile.isHiddenBackup) {
+      const idx = this.users.findIndex((u) => u.id === userProfile.id);
+      const cleanProfile = this.sanitizeClientProfile(userProfile);
+      if (idx >= 0) {
+        this.users[idx] = cleanProfile;
+      } else {
+        this.users.push(cleanProfile);
+      }
+      this.saveUsers(this.users);
+    }
+    return this.currentUser;
+  }
+
+  // Lấy 2 chữ cái đầu của 2 từ cuối (đồng nhất cả khi tạo mới và chỉnh sửa)
   generateAvatarInitials(fullName) {
-    if (!fullName) return "US";
-    const parts = fullName.trim().split(/\s+/);
+    if (!fullName) return "NS";
+    const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
     if (parts.length === 1) {
       return parts[0].substring(0, 2).toUpperCase();
     }
@@ -181,308 +513,646 @@ class UserAuthManager {
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
 
-  authenticate(username, password) {
+  getCachedClientNetworkAddress() {
+    try {
+      const raw = sessionStorage.getItem(this.IP_CACHE_KEY);
+      if (!raw) return "";
+      const parsed = JSON.parse(raw);
+      const ipStr = String((parsed && parsed.ip) || "").trim();
+      const fetchedAt = Number((parsed && parsed.fetchedAt) || 0);
+      if (
+        /^[\da-fA-F.:]{3,45}$/.test(ipStr) &&
+        fetchedAt > 0 &&
+        Date.now() - fetchedAt < this.IP_CACHE_TTL_MS
+      ) {
+        return ipStr;
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  saveCachedClientNetworkAddress(ipStr) {
+    const cleanIp = String(ipStr || "").trim();
+    if (!/^[\da-fA-F.:]{3,45}$/.test(cleanIp)) return false;
+    try {
+      sessionStorage.setItem(
+        this.IP_CACHE_KEY,
+        JSON.stringify({ ip: cleanIp, fetchedAt: Date.now() })
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  prefetchClientNetworkAddress() {
+    const cached = this.getCachedClientNetworkAddress();
+    if (cached) {
+      this.currentNetworkAddress = cached;
+      return Promise.resolve(cached);
+    }
+    return this.fetchClientNetworkAddress(1500).catch(() => "Không xác định");
+  }
+
+  async fetchClientNetworkAddress(timeoutMs = 1500, forceRefresh = false) {
+    if (!forceRefresh) {
+      const cached = this.getCachedClientNetworkAddress();
+      if (cached) {
+        this.currentNetworkAddress = cached;
+        return cached;
+      }
+    }
+    if (typeof fetch !== "function") {
+      return "Không xác định";
+    }
+    if (this._ipLookupPromise) {
+      return this._ipLookupPromise;
+    }
+    this._ipLookupPromise = (async () => {
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const resp = await fetch("https://api.ipify.org?format=json", {
+          method: "GET",
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if (!resp || !resp.ok) throw new Error("Lookup failed");
+        const json = await resp.json();
+        const ipStr = String((json && json.ip) || "").trim();
+        if (/^[\da-fA-F.:]{3,45}$/.test(ipStr)) {
+          this.currentNetworkAddress = ipStr;
+          this.saveCachedClientNetworkAddress(ipStr);
+          return ipStr;
+        }
+      } catch (e) {
+        // Hết thời gian chờ 1.5 giây hoặc mất mạng -> gán "Không xác định" và tuyệt đối không lưu đệm
+      } finally {
+        if (timer) clearTimeout(timer);
+        this._ipLookupPromise = null;
+      }
+      this.currentNetworkAddress = "Không xác định";
+      return "Không xác định";
+    })();
+    return this._ipLookupPromise;
+  }
+
+  async postAuthOrStaffAction(payload) {
+    const endpointUrl = window.cloudSync && window.cloudSync.endpointUrl;
+    if (!endpointUrl) {
+      return {
+        status: "NETWORK_ERROR",
+        message: "Không thể kết nối máy chủ xác thực, vui lòng kiểm tra đường truyền mạng."
+      };
+    }
+    try {
+      const response = await fetch(endpointUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      return await response.json();
+    } catch (err) {
+      return {
+        status: "NETWORK_ERROR",
+        message: "Không thể kết nối máy chủ xác thực, vui lòng kiểm tra đường truyền mạng."
+      };
+    }
+  }
+
+  async authenticateRemote(username, password) {
     const cleanUser = String(username || "").trim().toLowerCase();
     const cleanPass = String(password || "").trim();
-
-    const found = this.users.find(
-      (u) => u.username.toLowerCase() === cleanUser && u.password === cleanPass
-    );
-
-    if (!found) {
-      this.recordAccessLog({
-        username: cleanUser || "unknown",
-        fullName: "Không xác định",
-        role: "Chưa xác thực",
-        action: "Đăng nhập thất bại (Sai tên đăng nhập hoặc mật khẩu)",
-        status: "FAILED"
-      });
+    if (!cleanUser || !cleanPass) {
       return {
-        success: false,
-        message: "Tên đăng nhập hoặc mật khẩu không chính xác! Vui lòng kiểm tra lại."
+        status: "INVALID_CREDENTIALS",
+        message: "Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu!"
       };
     }
-
-    if (found.status !== "ACTIVE") {
-      const suspendNotice = found.suspendUntil ? " (Tạm khóa đến: " + found.suspendUntil + ")" : "";
-      return {
-        success: false,
-        message: "Tài khoản [" + found.username + "] hiện đang bị tạm khóa" + suspendNotice + "! Vui lòng liên hệ Quản trị hệ thống."
-      };
-    }
-
-    this.saveActiveSession(found);
-    this.recordAccessLog({
-      username: found.username,
-      fullName: found.fullName,
-      role: found.role,
-      action: "Đăng nhập thành công vào hệ thống ODOMS",
-      status: "SUCCESS"
+    const clientIp = await this.fetchClientNetworkAddress(1500);
+    const userHash = window.odomsSha256Hex(cleanUser);
+    const authHash = window.odomsSha256Hex(cleanUser + ":" + cleanPass);
+    const res = await this.postAuthOrStaffAction({
+      action: "AUTH_LOGIN",
+      userHash,
+      authHash,
+      deviceId: this.getDeviceId(),
+      deviceName: this.getDeviceLabel(),
+      clientIp
     });
 
-    return {
-      success: true,
-      user: found
-    };
+    if (res && res.status === "SUCCESS" && res.user) {
+      this.applyAuthenticatedSession(res.user, res.sessionToken || "");
+      if (!res.user.isHiddenBackup) {
+        this.recordAccessLog(
+          {
+            username: res.user.id,
+            fullName: res.user.fullName,
+            role: res.user.role,
+            action:
+              res.authMethod === "OFFICE_IP"
+                ? "Đăng nhập thành công qua mạng nội bộ tin cậy"
+                : "Đăng nhập thành công vào hệ thống ODOMS",
+            ip: clientIp,
+            status: "SUCCESS",
+            isLoginEvent: true
+          },
+          { skipCloudSync: true }
+        );
+      }
+    } else if (res && res.status === "INVALID_CREDENTIALS") {
+      this.recordAccessLog(
+        {
+          username: "Chưa xác thực",
+          fullName: "Không xác định",
+          role: "Chưa xác thực",
+          action: "Đăng nhập thất bại (Sai tên đăng nhập hoặc mật khẩu)",
+          ip: clientIp,
+          status: "FAILED",
+          isLoginEvent: true
+        },
+        { skipCloudSync: true }
+      );
+    }
+    return res;
+  }
+
+  async verifyOtpRemote(challengeId, code) {
+    return this.postAuthOrStaffAction({
+      action: "AUTH_VERIFY_OTP",
+      mode: "VERIFY",
+      challengeId,
+      code: String(code || "").trim()
+    });
+  }
+
+  async resendOtpRemote(challengeId) {
+    return this.postAuthOrStaffAction({
+      action: "AUTH_VERIFY_OTP",
+      mode: "RESEND",
+      challengeId
+    });
+  }
+
+  async confirmTrustRemote(pendingTrustToken, decision) {
+    const clientIp = this.currentNetworkAddress || "Không xác định";
+    const res = await this.postAuthOrStaffAction({
+      action: "AUTH_VERIFY_OTP",
+      mode: "CONFIRM_TRUST",
+      pendingTrustToken,
+      decision,
+      deviceId: this.getDeviceId(),
+      deviceName: this.getDeviceLabel(),
+      clientIp
+    });
+    if (res && res.status === "SUCCESS" && res.user) {
+      this.applyAuthenticatedSession(res.user, res.sessionToken || "");
+      if (decision === "TRUST_AND_REMEMBER" && res.deviceTrustToken) {
+        this.saveTrustedDeviceRecord({
+          userId: res.user.id,
+          fullName: res.user.fullName,
+          avatar: res.user.avatar,
+          role: res.user.role,
+          maskedChannel: res.maskedChannel || "",
+          deviceTrustToken: res.deviceTrustToken,
+          expiresAt: res.trustExpiresAt
+        });
+      }
+      if (!res.user.isHiddenBackup) {
+        const logAction =
+          decision === "TRUST_AND_REMEMBER"
+            ? "Đăng nhập thành công và ghi nhớ thiết bị tin cậy (30 ngày)"
+            : decision === "DECLINE"
+              ? "Đăng nhập thành công phiên hiện tại (không lưu thiết bị tin cậy)"
+              : "Đăng nhập thành công và đánh dấu tin cậy thiết bị mới";
+        this.recordAccessLog(
+          {
+            username: res.user.id,
+            fullName: res.user.fullName,
+            role: res.user.role,
+            action: logAction,
+            ip: clientIp,
+            status: "SUCCESS",
+            isLoginEvent: true
+          },
+          { skipCloudSync: true }
+        );
+      }
+    } else if (res && res.status === "TRUST_DECLINED") {
+      this.clearTrustedDeviceRecord();
+    }
+    return res;
+  }
+
+  cancelPendingTrustRemote(pendingTrustToken) {
+    const cleanTok = String(pendingTrustToken || "").trim();
+    const endpointUrl = window.cloudSync && window.cloudSync.endpointUrl;
+    if (!cleanTok || !endpointUrl || typeof fetch !== "function") return;
+    fetch(endpointUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "AUTH_VERIFY_OTP",
+        mode: "CONFIRM_TRUST",
+        pendingTrustToken: cleanTok,
+        decision: "CANCEL",
+        deviceId: this.getDeviceId()
+      })
+    }).catch(() => {});
+  }
+
+  async trustLoginRemote() {
+    const rec = this.getTrustedDeviceRecord();
+    if (!rec) {
+      return {
+        status: "TRUST_INVALID",
+        message: "Phiên ghi nhớ trên máy này không hợp lệ. Vui lòng đăng nhập lại."
+      };
+    }
+    const clientIp = await this.fetchClientNetworkAddress(1500);
+    const res = await this.postAuthOrStaffAction({
+      action: "AUTH_TRUST_LOGIN",
+      userId: rec.userId,
+      deviceId: this.getDeviceId(),
+      deviceTrustToken: rec.deviceTrustToken,
+      clientIp
+    });
+    if (res && res.status === "SUCCESS" && res.user) {
+      this.applyAuthenticatedSession(res.user, res.sessionToken || "");
+      if (!res.user.isHiddenBackup) {
+        this.recordAccessLog(
+          {
+            username: res.user.id,
+            fullName: res.user.fullName,
+            role: res.user.role,
+            action: "Đăng nhập 1 chạm trên thiết bị đã ghi nhớ",
+            ip: clientIp,
+            status: "SUCCESS",
+            isLoginEvent: true
+          },
+          { skipCloudSync: true }
+        );
+      }
+    } else if (res && (res.status === "TRUST_REVOKED" || res.status === "TRUST_INVALID")) {
+      this.clearTrustedDeviceRecord();
+    }
+    return res;
+  }
+
+  logoutRemote() {
+    const user = this.currentUser;
+    const token = user && user.sessionToken;
+    const clientIp = this.currentNetworkAddress || "Không xác định";
+    if (user && !user.isHiddenBackup) {
+      this.recordAccessLog(
+        {
+          username: user.id,
+          fullName: user.fullName,
+          role: user.role,
+          action: "Đăng xuất khỏi hệ thống ODOMS",
+          ip: clientIp,
+          status: "SUCCESS",
+          isLoginEvent: true
+        },
+        { skipCloudSync: true }
+      );
+    }
+    // Xóa tức thì phiên trên sessionStorage (giữ thẻ thiết bị tin cậy) để chuyển màn hình < 100ms
+    this.saveActiveSession(null);
+
+    const endpointUrl = window.cloudSync && window.cloudSync.endpointUrl;
+    if (token && endpointUrl && typeof fetch === "function") {
+      // Chạy ngầm không await và không gắn keepalive: true để an toàn trên file:/// với redirect 302 của Google
+      fetch(endpointUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "AUTH_LOGOUT",
+          sessionToken: token,
+          clientIp
+        })
+      }).catch(() => {});
+    }
   }
 
   logout() {
-    if (this.currentUser) {
-      this.recordAccessLog({
-        username: this.currentUser.username,
-        fullName: this.currentUser.fullName,
-        role: this.currentUser.role,
-        action: "Đăng xuất khỏi hệ thống ODOMS",
-        status: "SUCCESS"
-      });
+    if (this.currentUser && !this.currentUser.isHiddenBackup) {
+      this.recordAccessLog(
+        {
+          username: this.currentUser.id,
+          fullName: this.currentUser.fullName,
+          role: this.currentUser.role,
+          action: "Đăng xuất khỏi hệ thống ODOMS",
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS",
+          isLoginEvent: true
+        },
+        { skipCloudSync: true }
+      );
     }
     this.saveActiveSession(null);
   }
 
-  addNewUser({ fullName, username, password, role, department, shift }) {
+  // Các cổng quản trị nhân sự tách riêng STAFF_* (luôn gửi sessionToken máy chủ cấp)
+  async createStaffRemote({ fullName, username, password, role, department, shift, verifyChannel, permissions }) {
     const cleanName = String(fullName || "").trim();
     const cleanUsername = String(username || "").trim().toLowerCase();
     const cleanPassword = String(password || "").trim();
-
     if (!cleanName || !cleanUsername || !cleanPassword) {
-      return {
-        success: false,
-        message: "Vui lòng nhập đầy đủ Họ và tên, Tên đăng nhập và Mật khẩu!"
-      };
+      return { success: false, message: "Vui lòng nhập đầy đủ Họ và tên, Tên đăng nhập và Mật khẩu!" };
     }
-
     if (cleanUsername.length < 2) {
-      return {
-        success: false,
-        message: "Tên đăng nhập phải có ít nhất 2 ký tự!"
-      };
+      return { success: false, message: "Tên đăng nhập phải có ít nhất 2 ký tự!" };
     }
-
-    const exists = this.users.some((u) => u.username.toLowerCase() === cleanUsername);
-    if (exists) {
-      return {
-        success: false,
-        message: `Tên đăng nhập "${cleanUsername}" đã tồn tại trên hệ thống! Vui lòng chọn tên khác.`
-      };
-    }
-
-    const newUser = {
-      id: `USR-${ String(this.users.length + 1).padStart(3, "0") }`,
-      username: cleanUsername,
-      password: cleanPassword,
+    const sessionToken = this.currentUser && this.currentUser.sessionToken;
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_CREATE",
+      sessionToken,
+      userHash: window.odomsSha256Hex(cleanUsername),
+      authHash: window.odomsSha256Hex(cleanUsername + ":" + cleanPassword),
       fullName: cleanName,
-      avatar: this.generateAvatarInitials(cleanName),
       role: role || "Chuyên viên Điều phối",
       department: department || "Phòng Vận hành Đa kênh",
       shift: shift || "Ca Hành chính (08:00 - 17:00)",
-      status: "ACTIVE",
-      createdAt: this.formatNow()
-    };
-
-    this.users.push(newUser);
-    this.saveUsers(this.users);
-
-    this.recordAccessLog({
-      username: this.currentUser ? this.currentUser.username : "system",
-      fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
-      role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
-      action: `Tạo mới tài khoản nhân sự: ${newUser.fullName} (${newUser.username})`,
-      status: "SUCCESS"
+      verifyChannel: String(verifyChannel || "").trim(),
+      permissions: window.normalizeUserPermissions(permissions, role, false),
+      clientIp: this.currentNetworkAddress || "Không xác định"
     });
-
-    return {
-      success: true,
-      user: newUser,
-      message: `Đã thêm thành công tài khoản "${newUser.fullName}" (Tên đăng nhập: ${newUser.username})!`
-    };
+    if (res && res.status === "SUCCESS") {
+      if (Array.isArray(res.users)) this.saveUsers(res.users);
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action: `Tạo mới tài khoản nhân sự: ${cleanName} (${res.user ? res.user.id : ""})`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, user: res.user, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể tạo tài khoản nhân sự mới." };
   }
 
-  deleteUser(username) {
-    const target = String(username || "").toLowerCase();
-    if (target === "dttd" || target === "lhmt") {
-      return {
-        success: false,
-        message: "Không thể xóa tài khoản Quản trị tối cao của hệ thống ODOMS!"
-      };
-    }
-    const foundUser = this.users.find((u) => u.username.toLowerCase() === target);
-    if (foundUser && foundUser.isRoot) {
-      return {
-        success: false,
-        message: "Không thể xóa tài khoản Quản trị tối cao của hệ thống ODOMS!"
-      };
-    }
-    if (this.currentUser && this.currentUser.username.toLowerCase() === target) {
-      return {
-        success: false,
-        message: "Không thể xóa tài khoản đang trong phiên đăng nhập hiện tại!"
-      };
-    }
-    this.users = this.users.filter((u) => u.username.toLowerCase() !== target);
-    this.saveUsers(this.users);
-    return {
-      success: true,
-      message: `Đã xóa tài khoản [${username}] khỏi danh sách nhân sự.`
+  async updateStaffProfileRemote(targetUserId, updatedData) {
+    const sessionToken = this.currentUser && this.currentUser.sessionToken;
+    const payload = {
+      action: "STAFF_UPDATE_PROFILE",
+      operation: "UPDATE",
+      sessionToken,
+      targetUserId,
+      fullName: updatedData.fullName,
+      role: updatedData.role,
+      department: updatedData.department,
+      shift: updatedData.shift,
+      verifyChannel: updatedData.verifyChannel,
+      permissions: updatedData.permissions,
+      clientIp: this.currentNetworkAddress || "Không xác định"
     };
+    const newUsername = String(updatedData.username || "").trim().toLowerCase();
+    const newPassword = String(updatedData.password || "").trim();
+    if (newUsername) {
+      payload.newUserHash = window.odomsSha256Hex(newUsername);
+      if (newPassword) {
+        payload.newAuthHash = window.odomsSha256Hex(newUsername + ":" + newPassword);
+      }
+    }
+    const res = await this.postAuthOrStaffAction(payload);
+    if (res && res.status === "SUCCESS") {
+      if (Array.isArray(res.users)) this.saveUsers(res.users);
+      if (this.currentUser && this.currentUser.id === targetUserId && res.user) {
+        this.saveActiveSession(res.user, this.currentUser.sessionToken);
+      }
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action: `Chỉnh sửa thông tin tài khoản: ${res.user ? res.user.fullName : targetUserId} (${targetUserId})`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, user: res.user, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể cập nhật thông tin nhân sự." };
   }
 
-  toggleUserStatus(username, targetStatus, suspendUntil = "", suspendReason = "") {
-    const target = String(username || "").toLowerCase();
-    const user = this.users.find((u) => u.username.toLowerCase() === target);
-    if (!user) {
-      return { success: false, message: "Không tìm thấy tài khoản người dùng!" };
+  async resetStaffAuthRemote(targetUserId, rawUsernameForHash, newPassword) {
+    const cleanUser = String(rawUsernameForHash || "").trim().toLowerCase();
+    const cleanPass = String(newPassword || "").trim();
+    if (!cleanUser || !cleanPass) {
+      return { success: false, message: "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu mới." };
     }
-    if ((target === "dttd" || target === "lhmt" || user.isRoot) && targetStatus === "INACTIVE") {
-      return { success: false, message: "Không thể tạm khóa tài khoản Quản trị hệ thống!" };
-    }
-    if (this.currentUser && this.currentUser.username.toLowerCase() === target && targetStatus === "INACTIVE") {
-      return { success: false, message: "Không thể tự tạm khóa tài khoản đang trong phiên đăng nhập hiện tại!" };
-    }
-
-    user.status = targetStatus === "INACTIVE" ? "INACTIVE" : "ACTIVE";
-    if (user.status === "INACTIVE") {
-      user.suspendUntil = suspendUntil || "Cho đến khi mở lại";
-      user.suspendReason = suspendReason || "Tạm khóa bởi Quản trị hệ thống";
-      user.suspendedAt = this.formatNow();
-    } else {
-      user.suspendUntil = "";
-      user.suspendReason = "";
-      user.resumedAt = this.formatNow();
-    }
-    this.saveUsers(this.users);
-
-    const actionText = user.status === "INACTIVE"
-      ? "Tạm khóa tài khoản: " + user.fullName + " (" + user.username + ") đến: " + user.suspendUntil
-      : "Mở khóa và kích hoạt lại tài khoản: " + user.fullName + " (" + user.username + ")";
-
-    this.recordAccessLog({
-      username: this.currentUser ? this.currentUser.username : "system",
-      fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
-      role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
-      action: actionText,
-      status: "SUCCESS"
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_RESET_AUTH",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId,
+      newAuthHash: window.odomsSha256Hex(cleanUser + ":" + cleanPass),
+      clientIp: this.currentNetworkAddress || "Không xác định"
     });
-
-    return {
-      success: true,
-      user,
-      message: user.status === "INACTIVE"
-        ? "Đã tạm khóa tài khoản [" + user.username + "]!"
-        : "Đã mở khóa và kích hoạt lại tài khoản [" + user.username + "] thành công!"
-    };
+    if (res && res.status === "SUCCESS") {
+      if (this.currentUser && this.currentUser.id === targetUserId) {
+        this.clearTrustedDeviceRecord();
+      }
+      return { success: true, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể đặt lại mật khẩu." };
   }
 
+  async toggleStaffStatusRemote(targetUserId, targetStatus, suspendUntil = "", suspendReason = "") {
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_UPDATE_PROFILE",
+      operation: "TOGGLE_STATUS",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId,
+      status: targetStatus,
+      suspendUntil,
+      suspendReason,
+      clientIp: this.currentNetworkAddress || "Không xác định"
+    });
+    if (res && res.status === "SUCCESS") {
+      if (Array.isArray(res.users)) this.saveUsers(res.users);
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action: res.message || `Cập nhật trạng thái nhân sự ${targetUserId}`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, user: res.user, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể đổi trạng thái tài khoản." };
+  }
 
-  updateUser(originalUsername, updatedData) {
-    const origTarget = String(originalUsername || "").toLowerCase();
-    const userIndex = this.users.findIndex((u) => u.username.toLowerCase() === origTarget);
+  async deleteStaffRemote(targetUserId) {
+    const targetUser = (this.users || []).find((u) => u.id === targetUserId);
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_UPDATE_PROFILE",
+      operation: "DELETE",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId,
+      clientIp: this.currentNetworkAddress || "Không xác định"
+    });
+    if (res && res.status === "SUCCESS") {
+      if (Array.isArray(res.users)) this.saveUsers(res.users);
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action: `Xóa tài khoản nhân sự: ${targetUser ? targetUser.fullName : targetUserId} (${targetUserId})`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể xóa tài khoản nhân sự." };
+  }
+
+  async listStaffDevicesRemote(targetUserId) {
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_REVOKE_DEVICES",
+      mode: "LIST",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId
+    });
+    if (res && res.status === "SUCCESS") {
+      return { success: true, devices: Array.isArray(res.devices) ? res.devices : [] };
+    }
+    return { success: false, devices: [], message: (res && res.message) || "Không tải được danh sách thiết bị." };
+  }
+
+  async revokeStaffDevicesRemote(targetUserId, mode = "REVOKE_ALL", deviceId = "") {
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_REVOKE_DEVICES",
+      mode,
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId,
+      deviceId,
+      clientIp: this.currentNetworkAddress || "Không xác định"
+    });
+    if (res && res.status === "SUCCESS") {
+      const curDev = this.getDeviceId();
+      if (this.currentUser && this.currentUser.id === targetUserId && (mode === "REVOKE_ALL" || deviceId === curDev)) {
+        this.clearTrustedDeviceRecord();
+      }
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action:
+            mode === "REVOKE_ALL"
+              ? `Đăng xuất khỏi mọi thiết bị của tài khoản (${targetUserId})`
+              : `Thu hồi thiết bị tin cậy của tài khoản (${targetUserId})`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, devices: Array.isArray(res.devices) ? res.devices : [], message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể thu hồi thiết bị." };
+  }
+
+  // Giữ các hàm cập nhật hồ sơ cục bộ (có sửa lỗi sessionStorage + đồng nhất avatar + recordAccessLog khi xóa)
+  updateUser(targetIdOrKey, updatedData) {
+    const keyStr = String(targetIdOrKey || "").trim();
+    const userIndex = this.users.findIndex((u) => u.id === keyStr);
     if (userIndex === -1) {
       return { success: false, message: "Không tìm thấy tài khoản cần chỉnh sửa!" };
     }
-
-    const newUsername = String(updatedData.username || "").trim().toLowerCase();
-    if (!newUsername) {
-      return { success: false, message: "Tên đăng nhập không được để trống!" };
-    }
-
-    // Nếu đổi tên đăng nhập, kiểm tra trùng lặp
-    if (newUsername !== origTarget && this.users.some((u) => u.username.toLowerCase() === newUsername)) {
-      return { success: false, message: "Tên đăng nhập mới đã tồn tại trên hệ thống!" };
-    }
-
     const user = this.users[userIndex];
-    const isRoot = origTarget === "dttd" || origTarget === "lhmt" || user.isRoot;
-
-    // Không cho đổi username của tài khoản Root
-    if (isRoot && newUsername !== origTarget) {
-      return { success: false, message: "Không được phép thay đổi tên đăng nhập của tài khoản Quản trị tối cao!" };
-    }
-
     user.fullName = String(updatedData.fullName || user.fullName).trim();
-    user.username = isRoot ? origTarget : newUsername;
-    if (updatedData.password) {
-      user.password = String(updatedData.password).trim();
+    if (!user.isRoot) {
+      user.role = updatedData.role || user.role;
     }
-    user.role = updatedData.role || user.role;
     user.department = updatedData.department || user.department;
     user.shift = updatedData.shift || user.shift;
-
-    // Cập nhật avatar ký tự đầu họ tên
-    const nameParts = user.fullName.split(" ").filter(Boolean);
-    if (nameParts.length >= 2) {
-      user.avatar = (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase();
-    } else if (nameParts.length === 1) {
-      user.avatar = nameParts[0].substring(0, 2).toUpperCase();
+    if (updatedData.verifyChannel !== undefined) {
+      user.verifyChannel = String(updatedData.verifyChannel || "").trim();
     }
-
-    // Nếu đang đăng nhập tài khoản này, cập nhật currentUser
-    if (this.currentUser && this.currentUser.username.toLowerCase() === origTarget) {
-      this.currentUser = JSON.parse(JSON.stringify(user));
-      try {
-        localStorage.setItem("ODOMS_SESSION_USER", JSON.stringify(this.currentUser));
-      } catch (e) {}
+    if (updatedData.permissions && !user.isRoot) {
+      user.permissions = window.normalizeUserPermissions(updatedData.permissions, user.role, false);
     }
+    user.avatar = this.generateAvatarInitials(user.fullName);
 
+    // Vá lỗi Cụm 1: cập nhật đúng khóa sessionStorage thay cho khóa lưu phiên cũ
+    if (this.currentUser && this.currentUser.id === user.id) {
+      this.saveActiveSession(user, this.currentUser.sessionToken);
+    }
     this.saveUsers(this.users);
-
     this.recordAccessLog({
-      username: this.currentUser ? this.currentUser.username : "system",
+      username: this.currentUser ? this.currentUser.id : "system",
       fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
       role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
-      action: "Chỉnh sửa thông tin tài khoản: " + user.fullName + " (" + user.username + ")",
+      action: `Chỉnh sửa thông tin tài khoản: ${user.fullName} (${user.id})`,
       status: "SUCCESS"
     });
-
     return {
       success: true,
       user,
-      message: "Đã cập nhật thông tin tài khoản [" + user.username + "] thành công!"
+      message: `Đã cập nhật thông tin tài khoản [${user.fullName}] thành công!`
     };
   }
 
-  resetUserPassword(username, newPassword) {
-    const target = String(username || "").toLowerCase();
-    const user = this.users.find((u) => u.username.toLowerCase() === target);
-    if (!user) {
-      return { success: false, message: "Không tìm thấy tài khoản người dùng cần đổi mật khẩu!" };
+  deleteUser(targetId) {
+    const foundUser = this.users.find((u) => u.id === targetId);
+    if (!foundUser) {
+      return { success: false, message: "Không tìm thấy tài khoản nhân sự!" };
     }
-    const cleanPass = String(newPassword || "").trim();
-    if (!cleanPass) {
-      return { success: false, message: "Mật khẩu mới không được để trống!" };
+    if (foundUser.isRoot || foundUser.isHiddenBackup) {
+      return { success: false, message: "Không thể xóa tài khoản Quản trị hệ thống ODOMS!" };
     }
-    user.password = cleanPass;
+    if (this.currentUser && this.currentUser.id === foundUser.id) {
+      return { success: false, message: "Không thể xóa tài khoản đang trong phiên đăng nhập hiện tại!" };
+    }
+    this.users = this.users.filter((u) => u.id !== foundUser.id);
     this.saveUsers(this.users);
-
+    // Vá lỗi Cụm 1: bổ sung ghi nhận lịch sử khi xóa tài khoản
     this.recordAccessLog({
-      username: this.currentUser ? this.currentUser.username : "system",
+      username: this.currentUser ? this.currentUser.id : "system",
       fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
       role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
-      action: "Đặt lại mật khẩu cho tài khoản: " + user.fullName + " (" + user.username + ")",
+      action: `Xóa tài khoản nhân sự: ${foundUser.fullName} (${foundUser.id})`,
       status: "SUCCESS"
     });
-
     return {
       success: true,
-      message: "Đã đặt lại mật khẩu mới cho tài khoản [" + user.username + "] thành công!"
+      message: `Đã xóa tài khoản [${foundUser.fullName}] khỏi danh sách nhân sự.`
     };
   }
 
-  resetUsersToDefault() {
-    const defaults = JSON.parse(JSON.stringify(window.DEFAULT_OMS_USERS));
-    this.saveUsers(defaults);
-    return defaults;
-  }
-
-  recordAccessLog({ username, fullName, role, action, status }, options = {}) {
+  recordAccessLog({ username, fullName, role, action, ip, status, isLoginEvent = false }, options = {}) {
+    const active = this.currentUser;
+    const isHidden = Boolean(
+      (active && active.isHiddenBackup && (!username || username === active.id)) ||
+        String(username || "").toUpperCase() === "SYS-ADMIN"
+    );
+    // Tuyệt đối không ghi sự kiện đăng nhập 40101 của tài khoản dự phòng ẩn
+    if (isHidden && isLoginEvent) {
+      return null;
+    }
     const entry = {
       id: "LOG-" + Date.now() + "-" + Math.floor(Math.random() * 100),
       time: this.formatNow(),
-      username,
-      fullName,
-      role,
-      action,
-      ip: "192.168.1.15 (Máy trạm ODOMS)",
-      status: status || "SUCCESS"
+      username: isHidden ? "SYS-ADMIN" : String(username || "system"),
+      fullName: isHidden ? "Quản trị hệ thống" : String(fullName || "Hệ thống"),
+      role: isHidden ? "Quản trị hệ thống" : String(role || "Nhân sự ODOMS"),
+      action: String(action || ""),
+      ip: String(ip || this.currentNetworkAddress || "Không xác định"),
+      status: status || "SUCCESS",
+      isHiddenBackup: isHidden,
+      isLoginEvent: Boolean(isLoginEvent)
     };
     this.accessLogs.unshift(entry);
     if (this.accessLogs.length > 100) {
@@ -795,6 +1465,7 @@ class OMSEngine {
     );
     const activeUser =
       !isSystemAuto && window.userAuth && window.userAuth.currentUser ? window.userAuth.currentUser : null;
+    const isHiddenActor = Boolean(activeUser && activeUser.isHiddenBackup);
     this.logs.unshift({
       id: Date.now() + Math.random(),
       time: timeStr,
@@ -802,8 +1473,12 @@ class OMSEngine {
       type,
       message: cleanMessage,
       isBackground: isSystemAuto,
-      actorUsername: activeUser && activeUser.username ? String(activeUser.username) : "",
-      actorName: activeUser && activeUser.fullName ? String(activeUser.fullName) : "Hệ thống tự động",
+      actorUsername: isHiddenActor ? "SYS-ADMIN" : activeUser && activeUser.id ? String(activeUser.id) : "",
+      actorName: isHiddenActor
+        ? "Quản trị hệ thống"
+        : activeUser && activeUser.fullName
+        ? String(activeUser.fullName)
+        : "Hệ thống tự động",
       actorRole: activeUser && activeUser.role ? String(activeUser.role) : "Hệ thống tự động"
     });
     if (this.logs.length > 150) {
@@ -1837,10 +2512,12 @@ class OMSEngine {
       actorUser ||
       (window.userAuth && window.userAuth.currentUser) ||
       (window.userAuth && Array.isArray(window.userAuth.users) && window.userAuth.users[0]) || {
-        username: "system",
+        id: "system",
         fullName: "Hệ thống ODOMS",
         role: "Quản trị hệ thống"
       };
+    const isHiddenActor = Boolean(actor.isHiddenBackup);
+    const actorDisplayName = isHiddenActor ? "Quản trị hệ thống" : actor.fullName || "Hệ thống ODOMS";
 
     const undoActionText = `Hoàn tác [${rec.actionLabel}${rec.targetCode ? " — " + rec.targetCode : ""}]: Từ [${rec.afterSummary}] → Về [${rec.beforeSummary}]`;
 
@@ -1849,8 +2526,8 @@ class OMSEngine {
     if (window.userAuth && typeof window.userAuth.recordAccessLog === "function") {
       logEntry = window.userAuth.recordAccessLog(
         {
-          username: actor.username || "system",
-          fullName: actor.fullName || "Hệ thống ODOMS",
+          username: isHiddenActor ? "SYS-ADMIN" : actor.id || "system",
+          fullName: actorDisplayName,
           role: actor.role || "Quản trị hệ thống",
           action: undoActionText,
           status: "SUCCESS"
@@ -1861,7 +2538,7 @@ class OMSEngine {
 
     this.addLog(
       "warn",
-      `[HOÀN TÁC 1 BƯỚC · ${rec.actionLabel}] ${rec.targetCode ? rec.targetCode + ": " : ""}Từ [${rec.afterSummary}] → Về [${rec.beforeSummary}] (Thực hiện bởi ${actor.fullName || actor.username}).`
+      `[HOÀN TÁC 1 BƯỚC · ${rec.actionLabel}] ${rec.targetCode ? rec.targetCode + ": " : ""}Từ [${rec.afterSummary}] → Về [${rec.beforeSummary}] (Thực hiện bởi ${actorDisplayName}).`
     );
 
     const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
@@ -2299,7 +2976,7 @@ class CloudSyncAdapter {
     }, 350);
   }
 
-  // 3b. Gửi riêng danh sách Nhân sự & Nhật ký hoạt động (không chạm vào DatHang, TonKho, LuuKho, VanDon)
+  // 3b. Gửi riêng Nhật ký hoạt động (tuyệt đối không chạm vào DatHang, TonKho, LuuKho, VanDon và không ghi đè NhanSu)
   async pushUsersAndLogsOnly(reason = "AUDIT_LOGS_SYNC") {
     if (this.isSandboxMode) {
       return {
@@ -2311,11 +2988,10 @@ class CloudSyncAdapter {
     }
     if (!this.endpointUrl || !this._initialPullSettled) return { success: false, mode: "SKIPPED_BEFORE_PULL" };
     const payload = {
-      action: "SYNC_USERS",
+      action: "AUDIT_LOGS_SYNC",
       reason,
       datasetVersion: this.DATASET_VERSION,
       secret_token: this.secretToken,
-      users: window.userAuth ? window.userAuth.users : [],
       auditLogs: window.userAuth ? window.userAuth.accessLogs : []
     };
     try {
@@ -2327,14 +3003,14 @@ class CloudSyncAdapter {
       const resJson = await response.json();
       return {
         success: Boolean(resJson && resJson.status === "SUCCESS"),
-        mode: "CLOUD_USERS_ONLY"
+        mode: "CLOUD_LOGS_ONLY"
       };
     } catch (e) {
       return { success: false, mode: "FALLBACK_LOCAL" };
     }
   }
 
-  // 4. Gửi đầy đủ 6 trang tính (DatHang, TonKho, LuuKho, VanDon, NhanSu, NhatKy) lên Google Sheets
+  // 4. Gửi 5 bảng nghiệp vụ (DatHang, TonKho, LuuKho, VanDon, NhatKy) lên Google Sheets — bảo vệ tuyệt đối NhanSu
   async pushStateToCloud(reason = "MANUAL_PUSH", silent = false) {
     if (this.isSandboxMode) {
       this.notifyUI();
@@ -2356,7 +3032,7 @@ class CloudSyncAdapter {
       if (!silent && window.omsEngine) {
         window.omsEngine.addLog(
           "info",
-          `[LƯU TRÊN MÁY] Đã lưu đầy đủ 6 bảng dữ liệu vận hành trên thiết bị hiện tại. Hãy dán đường dẫn Sổ Google Sheets trong mục Cài đặt để bật đồng bộ 2 chiều.`
+          `[LƯU TRÊN MÁY] Đã lưu dữ liệu vận hành trên thiết bị hiện tại. Hãy dán đường dẫn Sổ Google Sheets trong mục Cài đặt để bật đồng bộ 2 chiều.`
         );
       }
       this.notifyUI();
@@ -2417,7 +3093,6 @@ class CloudSyncAdapter {
       orders: ordersList,
       inventory: window.omsEngine ? window.omsEngine.inventory : [],
       shipments: shipmentsList,
-      users: window.userAuth ? window.userAuth.users : [],
       auditLogs: window.userAuth ? window.userAuth.accessLogs : []
     };
 
@@ -2442,7 +3117,7 @@ class CloudSyncAdapter {
         if (window.omsEngine) {
           window.omsEngine.addLog(
             "sync",
-            `[ĐỒNG BỘ GOOGLE SHEETS] Đã gửi thành công đủ 6 trang tính lên Sổ Google Sheets (${payload.orders.length} đơn hàng, ${payload.inventory.length} sản phẩm, ${payload.shipments.length} vận đơn, ${payload.users.length} nhân sự).`
+            `[ĐỒNG BỘ GOOGLE SHEETS] Đã gửi thành công 5 bảng nghiệp vụ lên Sổ Google Sheets (${payload.orders.length} đơn hàng, ${payload.inventory.length} sản phẩm, ${payload.shipments.length} vận đơn).`
           );
         }
         this.notifyUI();
@@ -2451,7 +3126,7 @@ class CloudSyncAdapter {
           mode: "CLOUD",
           message:
             resJson.message ||
-            "Đã đồng bộ đầy đủ 6 trang tính (Đặt hàng, Tồn kho, Lưu kho, Vận đơn, Nhân sự, Nhật ký) lên Sổ Google Sheets thành công.",
+            "Đã đồng bộ 5 bảng nghiệp vụ (Đặt hàng, Tồn kho, Lưu kho, Vận đơn, Nhật ký) lên Sổ Google Sheets thành công.",
           details: resJson.details
         };
       } else {
@@ -2463,7 +3138,7 @@ class CloudSyncAdapter {
       if (window.omsEngine && !silent) {
         window.omsEngine.addLog(
           "warn",
-          `[TẠM LƯU TRÊN MÁY] Chưa thể kết nối tới Sổ Google Sheets lúc này. Toàn bộ 6 bảng dữ liệu vận hành vẫn được giữ an toàn trên máy.`
+          `[TẠM LƯU TRÊN MÁY] Chưa thể kết nối tới Sổ Google Sheets lúc này. Toàn bộ dữ liệu vận hành vẫn được giữ an toàn trên máy.`
         );
       }
       this.notifyUI();
@@ -2475,44 +3150,17 @@ class CloudSyncAdapter {
     }
   }
 
-  // Bảo toàn 4 tài khoản phân quyền gốc (dttd, lhmt ẩn dự phòng, ntqg, nttn) khi tải từ Google Sheets
-  ensureCoreAccountsPreserved(pulledUsers) {
-    const merged = Array.isArray(pulledUsers) ? JSON.parse(JSON.stringify(pulledUsers)) : [];
-    const defaults = Array.isArray(window.DEFAULT_OMS_USERS) ? window.DEFAULT_OMS_USERS : [];
-    defaults.forEach((def) => {
-      const idx = merged.findIndex(
-        (u) => String(u.username || "").toLowerCase() === String(def.username || "").toLowerCase()
-      );
-      if (idx === -1) {
-        merged.push(JSON.parse(JSON.stringify(def)));
-      }
-    });
-    merged.forEach((u) => {
-      const uname = String(u.username || "").toLowerCase();
-      if (uname === "lhmt") {
-        u.isRoot = true;
-        u.isHiddenBackup = true;
-        u.role = "Chuyên viên Vận hành (Dự phòng)";
-        u.fullName = "Lê Hoàng Minh Trung";
-        u.department = "Phòng Vận hành Đa kênh";
-      } else if (uname === "dttd") {
-        u.isRoot = true;
-        u.isHiddenBackup = false;
-        u.role = "Chuyên viên Vận hành";
-        u.fullName = "Đỗ Thị Thuỳ Dung";
-        u.department = "Phòng Vận hành Đa kênh";
-      } else if (uname === "ntqg") {
-        u.role = u.role || "Chuyên viên Điều phối";
-        u.department = u.department || "Phòng Điều phối Đơn hàng";
-      } else if (uname === "nttn") {
-        u.role = u.role || "Quản lý kho";
-        u.department = u.department || "Bộ phận Kho Vận";
-      }
-    });
-    return merged;
+  // Chuẩn hóa hồ sơ nhân sự sạch tải về từ Google Sheets (0 chữ rõ, lọc ẩn tài khoản dự phòng)
+  sanitizePulledStaffProfiles(pulledUsers) {
+    const list = Array.isArray(pulledUsers) ? pulledUsers : [];
+    const auth = window.userAuth;
+    return list
+      .filter((u) => u && !u.isHiddenBackup)
+      .map((u) => (auth ? auth.sanitizeClientProfile(u) : u))
+      .filter(Boolean);
   }
 
-  // 5. Tải đầy đủ 6 trang tính từ Google Sheets về ứng dụng ODOMS
+  // 5. Tải dữ liệu chuẩn từ Google Sheets về ứng dụng ODOMS
   async pullStateFromCloud(silent = false) {
     if (!this.endpointUrl) {
       const restored = this.restoreLocalStateSnapshot();
@@ -2644,12 +3292,23 @@ class CloudSyncAdapter {
           }
         }
 
-        // 4. Nạp NhanSu & NhatKy (bảo toàn 4 tài khoản gốc)
+        // 4. Nạp hồ sơ NhanSu sạch & NhatKy (cập nhật quyền phiên hiện tại nếu thay đổi)
         if (Array.isArray(users) && users.length > 0 && window.userAuth) {
-          window.userAuth.saveUsers(this.ensureCoreAccountsPreserved(users));
+          const cleanUsers = this.sanitizePulledStaffProfiles(users);
+          window.userAuth.saveUsers(cleanUsers);
+          if (window.userAuth.currentUser && !window.userAuth.currentUser.isHiddenBackup) {
+            const matchedCur = cleanUsers.find((u) => u.id === window.userAuth.currentUser.id);
+            if (matchedCur) {
+              if (matchedCur.status !== "ACTIVE") {
+                window.userAuth.saveActiveSession(null);
+              } else {
+                window.userAuth.saveActiveSession(matchedCur, window.userAuth.currentUser.sessionToken);
+              }
+            }
+          }
         }
         if (Array.isArray(auditLogs) && auditLogs.length > 0 && window.userAuth) {
-          window.userAuth.saveAccessLogs(auditLogs);
+          window.userAuth.saveAccessLogs(auditLogs, { skipCloudSync: true });
         }
 
         this.isPulling = false;
@@ -2698,11 +3357,16 @@ class CloudSyncAdapter {
         if (this.restoreLocalStateSnapshot() && window.AppUI) {
           window.AppUI.renderAll();
         }
-      } else if (event.key === "ODOMS_USERS_V3" && window.userAuth) {
+      } else if (event.key === "ODOMS_STAFF_PROFILES_V5" && window.userAuth) {
         window.userAuth.users = window.userAuth.loadUsers();
         if (window.AppUI) {
           window.AppUI.renderStaffManagement();
-          window.AppUI.renderLoginQuickAccounts();
+        }
+      } else if (event.key === "ODOMS_ACCESS_LOGS_V3" && window.userAuth) {
+        // Vá lỗi Cụm 1: đồng bộ tức thì Nhật ký khi tab khác phát sinh sự kiện mới
+        window.userAuth.accessLogs = window.userAuth.loadAccessLogs();
+        if (window.AppUI && typeof window.AppUI.renderUnifiedLogs === "function") {
+          window.AppUI.renderUnifiedLogs();
         }
       }
     });

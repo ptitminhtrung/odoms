@@ -3,12 +3,10 @@
 // Lưu trữ tại: S:\HTTT\01_ODOMS_WEB_APP\js\mock_data.js
 // ============================================================================
 
-// 1. Danh sách Tài khoản Người dùng Mặc định (Bảo toàn nguyên vẹn 4 tài khoản gốc)
-window.DEFAULT_OMS_USERS = [
+// 1. Danh sách Hồ sơ Nhân sự Mặc định (6 thành viên chuẩn, 0 thông tin đăng nhập chữ rõ)
+window.DEFAULT_OMS_STAFF_PROFILES = [
   {
     id: "USR-001",
-    username: "dttd",
-    password: "dttd123",
     fullName: "Đỗ Thị Thuỳ Dung",
     avatar: "TD",
     role: "Chuyên viên Vận hành",
@@ -16,27 +14,23 @@ window.DEFAULT_OMS_USERS = [
     shift: "Ca Hành chính (08:00 - 17:00)",
     status: "ACTIVE",
     isRoot: true,
-    isHiddenBackup: false,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: true, channels: true }
+    },
     createdAt: "2026-10-01 08:00:00"
   },
   {
     id: "USR-002",
-    username: "lhmt",
-    password: "lhmt123",
-    fullName: "Lê Hoàng Minh Trung",
-    avatar: "MT",
-    role: "Chuyên viên Vận hành (Dự phòng)",
-    department: "Phòng Vận hành Đa kênh",
-    shift: "Toàn thời gian (Cứu hộ hệ thống)",
-    status: "ACTIVE",
-    isRoot: true,
-    isHiddenBackup: true,
-    createdAt: "2026-10-05 09:15:00"
-  },
-  {
-    id: "USR-003",
-    username: "ntqg",
-    password: "ntqg123",
     fullName: "Nguyễn Thị Quỳnh Giao",
     avatar: "QG",
     role: "Chuyên viên Điều phối",
@@ -44,13 +38,23 @@ window.DEFAULT_OMS_USERS = [
     shift: "Ca Sáng (07:30 - 16:30)",
     status: "ACTIVE",
     isRoot: false,
-    isHiddenBackup: false,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: false },
+      inventory: { view: true, act: false },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: false },
+      shipping: { view: true, act: false },
+      revenue_analytics: { view: true, act: false },
+      reports: { view: true, act: false },
+      staff: { view: false, act: false },
+      logs: { view: false, act: false },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: true }
+    },
     createdAt: "2026-10-10 08:30:00"
   },
   {
-    id: "USR-004",
-    username: "nttn",
-    password: "nttn123",
+    id: "USR-003",
     fullName: "Nguyễn Thị Thúy Ngân",
     avatar: "TN",
     role: "Quản lý kho",
@@ -58,10 +62,95 @@ window.DEFAULT_OMS_USERS = [
     shift: "Ca Chiều (13:00 - 21:00)",
     status: "ACTIVE",
     isRoot: false,
-    isHiddenBackup: false,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: false },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: false },
+      qr_api: { view: true, act: false },
+      shipping: { view: true, act: false },
+      revenue_analytics: { view: true, act: false },
+      reports: { view: true, act: false },
+      staff: { view: false, act: false },
+      logs: { view: false, act: false },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: false }
+    },
     createdAt: "2026-10-12 13:00:00"
+  },
+  {
+    id: "USR-004",
+    fullName: "Phan An Min",
+    avatar: "AM",
+    role: "Nhân viên Vận đơn / Đóng gói",
+    department: "Bộ phận Đóng gói & Vận đơn",
+    shift: "Ca Sáng (07:30 - 16:30)",
+    status: "ACTIVE",
+    isRoot: false,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: false },
+      inventory: { view: true, act: false },
+      ingest: { view: true, act: false },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: false },
+      revenue_analytics: { view: true, act: false },
+      reports: { view: true, act: false },
+      staff: { view: false, act: false },
+      logs: { view: false, act: false },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: false }
+    },
+    createdAt: "2026-10-14 08:00:00"
+  },
+  {
+    id: "USR-005",
+    fullName: "Nguyễn Thái Bình Minh",
+    avatar: "BM",
+    role: "Chuyên viên Giao nhận / Vận chuyển",
+    department: "Bộ phận Điều phối Giao nhận",
+    shift: "Ca Chiều (13:00 - 21:00)",
+    status: "ACTIVE",
+    isRoot: false,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: false },
+      inventory: { view: true, act: false },
+      ingest: { view: true, act: false },
+      qr_api: { view: true, act: false },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: false },
+      reports: { view: true, act: false },
+      staff: { view: false, act: false },
+      logs: { view: false, act: false },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: false }
+    },
+    createdAt: "2026-10-15 13:00:00"
+  },
+  {
+    id: "USR-006",
+    fullName: "Nguyễn Việt Hà",
+    avatar: "VH",
+    role: "Chuyên viên Phân tích & Báo cáo",
+    department: "Phòng Phân tích Kinh doanh",
+    shift: "Ca Hành chính (08:00 - 17:00)",
+    status: "ACTIVE",
+    isRoot: false,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: false },
+      inventory: { view: true, act: false },
+      ingest: { view: true, act: false },
+      qr_api: { view: true, act: false },
+      shipping: { view: true, act: false },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: false, act: false },
+      logs: { view: false, act: false },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: false }
+    },
+    createdAt: "2026-10-16 08:00:00"
   }
 ];
+window.DEFAULT_OMS_USERS = window.DEFAULT_OMS_STAFF_PROFILES;
 
 // 2. Dữ liệu Tồn kho & Lô hàng trên Hệ thống ODOMS — Ngành Thời Trang (25 mã sản phẩm, 5 danh mục, 40 lô hàng)
 window.INITIAL_INVENTORY = [
