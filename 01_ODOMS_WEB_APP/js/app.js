@@ -893,23 +893,40 @@ const AppUI = {
     }
   },
 
+  syncSandboxLockForSession() {
+    if (!window.cloudSync || typeof window.cloudSync.setSandboxMode !== "function") return;
+    if (this.isSandboxLockedForCurrentUser()) {
+      window.cloudSync.setSandboxMode(true, { silent: true });
+      try {
+        localStorage.setItem("ODOMS_GUEST_FORCED_SANDBOX_V1", "1");
+      } catch (e) {}
+    } else {
+      window.cloudSync.setSandboxMode(false, { silent: true });
+      try {
+        localStorage.removeItem("ODOMS_GUEST_FORCED_SANDBOX_V1");
+      } catch (e) {}
+    }
+  },
+
   showDashboardScreen() {
     this.resetSessionUndoState();
-    const loginEl = document.getElementById("loginScreenWrapper");
-    const appEl = document.getElementById("dashboardAppWrapper");
-    if (loginEl) loginEl.classList.add("hidden");
-    if (appEl) appEl.classList.remove("hidden");
-    if (this.isSandboxLockedForCurrentUser() && window.cloudSync && typeof window.cloudSync.setSandboxMode === "function") {
-      window.cloudSync.setSandboxMode(true, { silent: true });
+    this.syncSandboxLockForSession();
+    if (typeof document !== "undefined") {
+      const loginEl = document.getElementById("loginScreenWrapper");
+      const appEl = document.getElementById("dashboardAppWrapper");
+      if (loginEl) loginEl.classList.add("hidden");
+      if (appEl) appEl.classList.remove("hidden");
+      this.updateSidebarUserProfile();
+      this.applyRoleBasedAccessControl();
     }
-    this.updateSidebarUserProfile();
-    this.applyRoleBasedAccessControl();
     this.updateSandboxModeUI();
     this.updateCloudSyncStatusUI();
-    const firstAllowed = ["dashboard", "ingest", "inventory", "qr_api", "shipping", "revenue_analytics", "reports", "settings"]
-      .find((t) => this.canViewModule(this.normalizePermModKey(t))) || "settings";
-    this.switchSidebarTab(firstAllowed);
-    this.renderAll();
+    if (typeof document !== "undefined") {
+      const firstAllowed = ["dashboard", "ingest", "inventory", "qr_api", "shipping", "revenue_analytics", "reports", "settings"]
+        .find((t) => this.canViewModule(this.normalizePermModKey(t))) || "settings";
+      this.switchSidebarTab(firstAllowed);
+      this.renderAll();
+    }
   },
 
   async handleTrustedOneTapLogin() {
@@ -1272,6 +1289,45 @@ const AppUI = {
     } catch (e) {}
     window.userAuth.logoutRemote();
     this.showLoginScreen();
+  },
+
+  handleForcedSessionKickout(reasonMessage) {
+    if (this._isHandlingKickout) return;
+    this._isHandlingKickout = true;
+    try {
+      this.resetSessionUndoState();
+      try {
+        if (
+          typeof window !== "undefined" &&
+          window.google &&
+          window.google.accounts &&
+          window.google.accounts.id &&
+          typeof window.google.accounts.id.disableAutoSelect === "function"
+        ) {
+          window.google.accounts.id.disableAutoSelect();
+        }
+      } catch (e) {}
+      if (window.userAuth && typeof window.userAuth.saveActiveSession === "function") {
+        window.userAuth.saveActiveSession(null);
+      }
+      if (typeof document !== "undefined") {
+        this.showLoginScreen();
+        const trustCard = document.getElementById("trustedLoginCard");
+        const loginForm = document.getElementById("omsLoginForm");
+        if (trustCard) trustCard.classList.add("hidden");
+        if (loginForm) loginForm.classList.remove("hidden");
+        this.syncGoogleLoginVisibility(true);
+        const errBanner = document.getElementById("loginErrorBanner");
+        if (errBanner) {
+          errBanner.innerText = String(
+            reasonMessage || "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập."
+          ).trim();
+          errBanner.classList.remove("hidden");
+        }
+      }
+    } finally {
+      this._isHandlingKickout = false;
+    }
   },
 
   updateSidebarUserProfile() {
@@ -3763,15 +3819,32 @@ const AppUI = {
     const u = (window.userAuth.users || []).find((item) => item.id === targetUserId);
     const isRootTarget = Boolean(u && (u.isRoot || u.isHiddenBackup));
     const permissions = isRootTarget ? u.permissions : this.readPermissionMatrix("edit", isRootTarget);
-    const normalizedFinalRole = this.normalizeStaffRoleDisplay(finalRole);
-    if (!isRootTarget && u && u.permissions && u.permissions.guestMeta) {
-      permissions.guestMeta = Object.assign({}, u.permissions.guestMeta, {
-        reviewStatus: "APPROVED",
-        reviewedAt: window.userAuth && typeof window.userAuth.formatNow === "function" ? window.userAuth.formatNow() : ""
-      });
-      if (normalizedFinalRole !== "Khách tham quan" && permissions.settings) {
-        permissions.settings.sandboxLocked = false;
-      } else if (permissions.settings && u.permissions.settings) {
+    let normalizedFinalRole = this.normalizeStaffRoleDisplay(finalRole);
+    if (!isRootTarget && u && permissions) {
+      const wasGuest = Boolean(
+        (u.permissions && u.permissions.guestMeta && u.permissions.guestMeta.isGoogleGuest) ||
+          /^Khách tham quan$/i.test(String(u.role || "").trim())
+      );
+      const mods = Array.isArray(window.ODOMS_PERM_MODULES)
+        ? window.ODOMS_PERM_MODULES.map((m) => m.key)
+        : ["dashboard", "inventory", "ingest", "qr_api", "shipping", "revenue_analytics", "reports", "staff", "logs"];
+      const hasAnyActPerm = mods.some((k) => Boolean(permissions[k] && permissions[k].act));
+      if (u.permissions && u.permissions.guestMeta) {
+        permissions.guestMeta = Object.assign({}, u.permissions.guestMeta, {
+          reviewStatus: "APPROVED",
+          reviewedAt: window.userAuth && typeof window.userAuth.formatNow === "function" ? window.userAuth.formatNow() : ""
+        });
+      }
+      if (wasGuest && (normalizedFinalRole !== "Khách tham quan" || hasAnyActPerm)) {
+        if (normalizedFinalRole === "Khách tham quan") {
+          normalizedFinalRole = "Nhân viên vận hành";
+        }
+        if (permissions.settings) {
+          permissions.settings.sandboxLocked = false;
+          permissions.settings.sync = true;
+          permissions.settings.sandbox = true;
+        }
+      } else if (permissions.settings && u.permissions && u.permissions.settings) {
         permissions.settings.sandboxLocked = Boolean(u.permissions.settings.sandboxLocked);
         if (u.permissions.settings.sandboxLocked) {
           permissions.settings.sync = false;
@@ -10596,7 +10669,7 @@ const AppUI = {
     const canManageStaff = this.canActModule("staff");
     const pendingGuests = canManageStaff
       ? (window.userAuth.users || []).filter((u) => {
-          if (!u || u.isHiddenBackup) return false;
+          if (!u || u.isHiddenBackup || u.status !== "ACTIVE") return false;
           const gm = u.permissions && u.permissions.guestMeta;
           return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
         })
@@ -10629,6 +10702,9 @@ const AppUI = {
               <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.handleApproveGuest('${safeId}')">
                 Duyệt khách
               </button>
+              <button type="button" class="btn btn-reject-guest odoms-btn-30" onclick="AppUI.handleRejectGuest('${safeId}')">
+                Không duyệt lần này
+              </button>
             </div>
           </div>
         `;
@@ -10645,6 +10721,29 @@ const AppUI = {
     if (!this.guardModuleAction("staff", "duyệt tài khoản khách tham quan")) return;
     if (!window.userAuth || typeof window.userAuth.approveGuestRemote !== "function") return;
     const res = await window.userAuth.approveGuestRemote(userId);
+    alert(res.message);
+    if (res.success) {
+      this.renderStaffManagement();
+      this.renderAccessLogsTable();
+    }
+  },
+
+  async handleRejectGuest(userId) {
+    if (!this.guardModuleAction("staff", "từ chối quyền truy cập khách tham quan")) return;
+    if (!window.userAuth || typeof window.userAuth.rejectGuestRemote !== "function") return;
+    const u = (window.userAuth.users || []).find(
+      (item) => String(item.id || "").toUpperCase() === String(userId || "").toUpperCase()
+    );
+    const label = u ? u.fullName : userId;
+    if (
+      typeof confirm === "function" &&
+      !confirm(
+        `Xác nhận từ chối quyền truy cập của [${label}]? Tài khoản sẽ chuyển sang Tạm khóa và ngắt phiên làm việc ngay lập tức.`
+      )
+    ) {
+      return;
+    }
+    const res = await window.userAuth.rejectGuestRemote(userId);
     alert(res.message);
     if (res.success) {
       this.renderStaffManagement();
@@ -15579,6 +15678,7 @@ const AppUI = {
   },
 
   updateUndoActionBarUI() {
+    if (typeof document === "undefined") return;
     const barEl = document.getElementById("actionDiffUndoBar");
     const badgeEl = document.getElementById("actionDiffBadge");
     const textEl = document.getElementById("actionDiffText");

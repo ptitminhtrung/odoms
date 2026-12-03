@@ -419,8 +419,21 @@ function seedDefaultDataIfEmpty(ss) {
  */
 function doGet(e) {
   try {
-    const ss = ensureSheetsInitialized();
     const action = e && e.parameter && e.parameter.action ? String(e.parameter.action).toUpperCase() : "PULL_ALL";
+    if (action !== "PING") {
+      const clientSessToken = e && e.parameter && e.parameter.sessionToken ? String(e.parameter.sessionToken).trim() : "";
+      if (clientSessToken) {
+        const sessCheck = validateClientSessionIfProvided_(clientSessToken);
+        if (!sessCheck.ok) {
+          return jsonResponse({
+            status: "SESSION_REVOKED",
+            message: sessCheck.message
+          });
+        }
+      }
+    }
+
+    const ss = ensureSheetsInitialized();
 
     if (action === "PING") {
       return jsonResponse({
@@ -519,6 +532,17 @@ function doPost(e) {
       return jsonResponse({
         status: "ERROR",
         message: "Lỗi xác thực đăng nhập qua Google: " + googleErr.toString()
+      });
+    }
+  }
+
+  // Kiểm tra phiên đồng bộ cho các tác vụ có đính kèm sessionToken (ngoài AUTH_*) trước khi lấy khóa ghi
+  if (payload && payload.sessionToken && action.indexOf("AUTH_") !== 0) {
+    const postSessCheck = validateClientSessionIfProvided_(payload.sessionToken);
+    if (!postSessCheck.ok) {
+      return jsonResponse({
+        status: "SESSION_REVOKED",
+        message: postSessCheck.message
       });
     }
   }
@@ -3226,11 +3250,13 @@ function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
     skipOtpVerify: Boolean(aSrc.skipOtpVerify)
   };
   if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
+    const rawRevStatus = String(parsed.guestMeta.reviewStatus || "PENDING").trim().toUpperCase();
+    const normRevStatus = rawRevStatus === "APPROVED" ? "APPROVED" : rawRevStatus === "REJECTED" ? "REJECTED" : "PENDING";
     out.guestMeta = {
       isGoogleGuest: Boolean(parsed.guestMeta.isGoogleGuest),
       googleGuestNumber: Number(parsed.guestMeta.googleGuestNumber || 0),
       googleName: String(parsed.guestMeta.googleName || "").trim(),
-      reviewStatus: String(parsed.guestMeta.reviewStatus || "PENDING").toUpperCase() === "APPROVED" ? "APPROVED" : "PENDING",
+      reviewStatus: normRevStatus,
       firstLoginAt: String(parsed.guestMeta.firstLoginAt || "").trim(),
       reviewedAt: String(parsed.guestMeta.reviewedAt || "").trim(),
       reviewedBy: String(parsed.guestMeta.reviewedBy || "").trim()
@@ -4000,12 +4026,20 @@ function createServerSession_(user) {
   const cache = getScriptCacheSafe_();
   const token = generateRandomHexToken_(24);
   if (cache && user) {
+    let minNextMs = Date.now();
+    try {
+      const revokedAtRaw = cache.get("REVOKED_AT_" + String(user.id || "").trim());
+      const revokedMs = Number(revokedAtRaw || 0);
+      if (isFinite(revokedMs) && revokedMs >= minNextMs) {
+        minNextMs = revokedMs + 1;
+      }
+    } catch (e) {}
     const rec = {
       userId: user.id,
       fullName: user.isHiddenBackup ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_DISPLAY_NAME : user.fullName,
       isRoot: Boolean(user.isRoot),
       isHiddenBackup: Boolean(user.isHiddenBackup),
-      createdAt: Date.now()
+      createdAt: minNextMs
     };
     try {
       cache.put("SESS_" + token, JSON.stringify(rec), ODOMS_CONFIG.AUTH_SECURITY.SERVER_SESSION_TTL_SEC);
@@ -4023,12 +4057,13 @@ function revokeAllServerSessionsForUser_(userId) {
   }
 }
 
-function verifyStaffAdminSession_(ss, sessionToken) {
+function lookupValidSessionRecord_(ss, sessionToken) {
   const cleanTok = String(sessionToken || "").trim();
   const cache = getScriptCacheSafe_();
   if (!cleanTok || !cache) {
     return {
       ok: false,
+      code: "MISSING_OR_EXPIRED",
       message: "Phiên làm việc đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại."
     };
   }
@@ -4036,7 +4071,8 @@ function verifyStaffAdminSession_(ss, sessionToken) {
   if (!rawSess) {
     return {
       ok: false,
-      message: "Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại."
+      code: "EXPIRED",
+      message: "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập."
     };
   }
   let sessObj = null;
@@ -4044,26 +4080,58 @@ function verifyStaffAdminSession_(ss, sessionToken) {
     sessObj = JSON.parse(rawSess);
   } catch (e) {}
   if (!sessObj || !sessObj.userId) {
-    return { ok: false, message: "Phiên đăng nhập không hợp lệ." };
+    return { ok: false, code: "INVALID", message: "Phiên đăng nhập không hợp lệ." };
   }
   const revokedAtRaw = cache.get("REVOKED_AT_" + String(sessObj.userId).trim());
-  if (revokedAtRaw && Number(sessObj.createdAt || 0) < Number(revokedAtRaw)) {
-    cache.remove("SESS_" + cleanTok);
+  if (revokedAtRaw && Number(sessObj.createdAt || 0) <= Number(revokedAtRaw)) {
+    try {
+      cache.remove("SESS_" + cleanTok);
+    } catch (e) {}
     return {
       ok: false,
-      message: "Phiên làm việc đã bị thu hồi. Vui lòng đăng nhập lại."
+      code: "REVOKED",
+      message: "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập."
     };
   }
   const users = getCachedInternalUsers_(ss);
-  const actor = users.find(function (u) {
+  const foundUser = users.find(function (u) {
     return u.id === sessObj.userId;
   });
-  if (!actor || actor.status !== "ACTIVE") {
+  if (!foundUser || foundUser.status !== "ACTIVE") {
+    try {
+      cache.remove("SESS_" + cleanTok);
+    } catch (e) {}
     return {
       ok: false,
-      message: "Tài khoản thao tác không tồn tại hoặc đang bị tạm khóa."
+      code: "INACTIVE",
+      message: "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập."
     };
   }
+  return { ok: true, actor: foundUser };
+}
+
+function validateClientSessionIfProvided_(sessionToken) {
+  const cleanTok = String(sessionToken || "").trim();
+  if (!cleanTok) {
+    return { ok: true };
+  }
+  const check = lookupValidSessionRecord_(null, cleanTok);
+  if (!check.ok) {
+    return {
+      ok: false,
+      status: "SESSION_REVOKED",
+      message: "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập."
+    };
+  }
+  return { ok: true, user: check.actor };
+}
+
+function verifyStaffAdminSession_(ss, sessionToken) {
+  const check = lookupValidSessionRecord_(ss, sessionToken);
+  if (!check.ok) {
+    return { ok: false, message: check.message };
+  }
+  const actor = check.actor;
   const perms = normalizePermissionsBackend_(actor.permissions, actor.role, Boolean(actor.isRoot), Boolean(actor.isHiddenBackup));
   if (!actor.isRoot && !(perms.staff && perms.staff.act)) {
     return {
@@ -4189,6 +4257,13 @@ function handleAuthLogin_(ss, payload) {
   }
 
   if (found.status !== "ACTIVE") {
+    const isRejectedGuest = Boolean(found.permissions && found.permissions.guestMeta && found.permissions.guestMeta.reviewStatus === "REJECTED");
+    if (isRejectedGuest) {
+      return {
+        status: "ACCOUNT_INACTIVE",
+        message: "Tài khoản Google này đã bị từ chối quyền truy cập hệ thống. Vui lòng liên hệ Quản trị hệ thống."
+      };
+    }
     const suspendNotice = found.suspendUntil ? " (Tạm khóa đến: " + found.suspendUntil + ")" : "";
     return {
       status: "ACCOUNT_INACTIVE",
@@ -4717,6 +4792,13 @@ function handleAuthTrustLogin_(ss, payload) {
 
 function completeGoogleMatchedUserLogin_(ss, found, clientIp) {
   if (!found || found.status !== "ACTIVE") {
+    const isRejectedGuest = Boolean(found && found.permissions && found.permissions.guestMeta && found.permissions.guestMeta.reviewStatus === "REJECTED");
+    if (isRejectedGuest) {
+      return {
+        status: "ACCOUNT_INACTIVE",
+        message: "Tài khoản Google này đã bị từ chối quyền truy cập hệ thống. Vui lòng liên hệ Quản trị hệ thống."
+      };
+    }
     const suspendNotice = found && found.suspendUntil ? " (Tạm khóa đến: " + found.suspendUntil + ")" : "";
     return {
       status: "ACCOUNT_INACTIVE",
@@ -5132,6 +5214,18 @@ function handleStaffUpdateProfile_(ss, payload) {
     } else {
       target.suspendUntil = "";
       target.suspendReason = "";
+      const unlockPerms = normalizePermissionsBackend_(
+        target.permissions,
+        target.role,
+        Boolean(target.isRoot),
+        Boolean(target.isHiddenBackup)
+      );
+      if (unlockPerms.guestMeta && unlockPerms.guestMeta.reviewStatus === "REJECTED") {
+        unlockPerms.guestMeta.reviewStatus = "APPROVED";
+        unlockPerms.guestMeta.reviewedAt = formatNowVN();
+        unlockPerms.guestMeta.reviewedBy = actor.id;
+        target.permissions = unlockPerms;
+      }
     }
     writeUsersSheet(ss, users);
     appendAuditLogRow_(ss, {
@@ -5154,6 +5248,55 @@ function handleStaffUpdateProfile_(ss, payload) {
         nextStatus === "INACTIVE"
           ? "Đã tạm khóa tài khoản [" + target.fullName + "] và thu hồi phiên đăng nhập!"
           : "Đã mở khóa và kích hoạt lại tài khoản [" + target.fullName + "] thành công!"
+    };
+  }
+
+  if (operation === "REJECT_GUEST") {
+    if (target.isRoot || target.isHiddenBackup) {
+      return { status: "FORBIDDEN", message: "Không thể từ chối tài khoản Quản trị hệ thống!" };
+    }
+    const existingPerms = normalizePermissionsBackend_(
+      target.permissions,
+      target.role,
+      false,
+      false
+    );
+    if (!existingPerms.guestMeta || typeof existingPerms.guestMeta !== "object") {
+      existingPerms.guestMeta = {
+        isGoogleGuest: /^Khách tham quan/i.test(String(target.role || "")),
+        googleGuestNumber: 0,
+        googleName: String(target.fullName || "").trim(),
+        reviewStatus: "REJECTED",
+        firstLoginAt: target.createdAt || formatNowVN(),
+        reviewedAt: "",
+        reviewedBy: ""
+      };
+    }
+    existingPerms.guestMeta.reviewStatus = "REJECTED";
+    existingPerms.guestMeta.reviewedAt = formatNowVN();
+    existingPerms.guestMeta.reviewedBy = actor.id;
+    target.status = "INACTIVE";
+    target.suspendUntil = "Từ chối duyệt khách";
+    target.suspendReason = "Quản trị viên từ chối quyền truy cập qua Google";
+    target.trustedDevices = [];
+    target.permissions = existingPerms;
+
+    writeUsersSheet(ss, users);
+    revokeAllServerSessionsForUser_(target.id);
+    appendAuditLogRow_(ss, {
+      username: actor.id,
+      fullName: actor.fullName,
+      action: "Từ chối quyền truy cập Khách tham quan qua Google: " + target.fullName + " (" + target.id + ")",
+      ip: clientIp,
+      status: "SUCCESS",
+      isHiddenBackup: Boolean(actor.isHiddenBackup),
+      isLoginEvent: false
+    });
+    return {
+      status: "SUCCESS",
+      user: sanitizeUserProfileForClient_(target),
+      users: users.filter(function (u) { return !u.isHiddenBackup; }).map(sanitizeUserProfileForClient_),
+      message: "Đã từ chối quyền truy cập và ngắt phiên làm việc của [" + target.fullName + "]."
     };
   }
 
@@ -5180,9 +5323,7 @@ function handleStaffUpdateProfile_(ss, payload) {
     existingPerms.guestMeta.reviewedBy = actor.id;
     target.permissions = existingPerms;
 
-    withShortSheetLock_(function () {
-      writeUsersSheet(ss, users);
-    });
+    writeUsersSheet(ss, users);
     appendAuditLogRow_(ss, {
       username: actor.id,
       fullName: actor.fullName,
@@ -5201,11 +5342,15 @@ function handleStaffUpdateProfile_(ss, payload) {
   }
 
   // operation === "UPDATE"
+  const prevRole = String(target.role || "").trim();
   const prevPerms = normalizePermissionsBackend_(
     target.permissions,
     target.role,
     Boolean(target.isRoot),
     Boolean(target.isHiddenBackup)
+  );
+  const wasGuest = Boolean(
+    (prevPerms.guestMeta && prevPerms.guestMeta.isGoogleGuest) || /^Khách tham quan$/i.test(prevRole)
   );
   if (p.fullName) {
     target.fullName = target.isHiddenBackup ? target.fullName : String(p.fullName).trim();
@@ -5241,7 +5386,10 @@ function handleStaffUpdateProfile_(ss, payload) {
     target.shift = String(p.shift || "Ca Hành chính (08:00 - 17:00)").trim();
   }
   if (p.verifyChannel !== undefined) {
-    target.verifyChannel = String(p.verifyChannel || "").trim();
+    const nextVc = String(p.verifyChannel || "").trim();
+    if (nextVc && nextVc.indexOf("***") === -1) {
+      target.verifyChannel = nextVc;
+    }
   }
   if (p.permissions && !target.isRoot && !target.isHiddenBackup) {
     const mergedPerms = normalizePermissionsBackend_(p.permissions, target.role, false, false);
@@ -5258,12 +5406,30 @@ function handleStaffUpdateProfile_(ss, payload) {
     );
   }
 
-  if (!target.isRoot && !target.isHiddenBackup && target.permissions && target.permissions.guestMeta && target.permissions.guestMeta.isGoogleGuest) {
-    target.permissions.guestMeta.reviewStatus = "APPROVED";
-    target.permissions.guestMeta.reviewedAt = formatNowVN();
-    target.permissions.guestMeta.reviewedBy = actor.id;
-    if (String(target.role || "").trim() !== "Khách tham quan" && target.permissions.settings) {
-      target.permissions.settings.sandboxLocked = false;
+  if (!target.isRoot && !target.isHiddenBackup && target.permissions) {
+    const permMods = ["dashboard", "inventory", "ingest", "qr_api", "shipping", "revenue_analytics", "reports", "staff", "logs"];
+    const hasAnyActPerm = permMods.some(function (k) {
+      return Boolean(target.permissions[k] && target.permissions[k].act);
+    });
+    if (target.permissions.guestMeta && target.permissions.guestMeta.reviewStatus === "REJECTED") {
+      target.permissions.guestMeta.reviewStatus = "APPROVED";
+      target.permissions.guestMeta.reviewedAt = formatNowVN();
+      target.permissions.guestMeta.reviewedBy = actor.id;
+    }
+    if (wasGuest && (String(target.role || "").trim() !== "Khách tham quan" || hasAnyActPerm)) {
+      if (String(target.role || "").trim() === "Khách tham quan") {
+        target.role = "Nhân viên vận hành";
+      }
+      if (target.permissions.settings) {
+        target.permissions.settings.sandboxLocked = false;
+        target.permissions.settings.sync = true;
+        target.permissions.settings.sandbox = true;
+      }
+      if (target.permissions.guestMeta) {
+        target.permissions.guestMeta.reviewStatus = "APPROVED";
+        target.permissions.guestMeta.reviewedAt = formatNowVN();
+        target.permissions.guestMeta.reviewedBy = actor.id;
+      }
     }
   }
 

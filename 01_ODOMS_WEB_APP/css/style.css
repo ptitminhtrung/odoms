@@ -21699,6 +21699,35 @@ section.oms-view-section[data-views="reports"] .rep-pop-foot {
   border-color: #2563EB;
 }
 
+/* Nút từ chối duyệt khách phẳng 0px (.btn-reject-guest, v46) */
+.btn-reject-guest {
+  background: #FFFFFF;
+  color: #B91C1C;
+  border: 1px solid #DC2626;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-reject-guest:hover:not(:disabled) {
+  background: #FEF2F2;
+  border-color: #B91C1C;
+  color: #991B1B;
+}
+
+[data-theme="dark"] .btn-reject-guest {
+  background: #1F1215;
+  color: #FCA5A5;
+  border-color: #EF4444;
+}
+
+[data-theme="dark"] .btn-reject-guest:hover:not(:disabled) {
+  background: #3B151D;
+  border-color: #F87171;
+  color: #FECACA;
+}
+
 
 
 

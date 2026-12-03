@@ -227,11 +227,13 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
     skipOtpVerify: Boolean(aSrc.skipOtpVerify)
   };
   if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
+    const rawRevStatus = String(parsed.guestMeta.reviewStatus || "PENDING").trim().toUpperCase();
+    const normRevStatus = rawRevStatus === "APPROVED" ? "APPROVED" : rawRevStatus === "REJECTED" ? "REJECTED" : "PENDING";
     out.guestMeta = {
       isGoogleGuest: Boolean(parsed.guestMeta.isGoogleGuest),
       googleGuestNumber: Number(parsed.guestMeta.googleGuestNumber || 0),
       googleName: String(parsed.guestMeta.googleName || "").trim(),
-      reviewStatus: String(parsed.guestMeta.reviewStatus || "PENDING").toUpperCase() === "APPROVED" ? "APPROVED" : "PENDING",
+      reviewStatus: normRevStatus,
       firstLoginAt: String(parsed.guestMeta.firstLoginAt || "").trim(),
       reviewedAt: String(parsed.guestMeta.reviewedAt || "").trim(),
       reviewedBy: String(parsed.guestMeta.reviewedBy || "").trim()
@@ -635,7 +637,19 @@ class UserAuthManager {
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload)
       });
-      return await response.json();
+      const resJson = await response.json();
+      if (
+        resJson &&
+        resJson.status === "SESSION_REVOKED" &&
+        !String((payload && payload.action) || "").toUpperCase().startsWith("AUTH_")
+      ) {
+        if (window.AppUI && typeof window.AppUI.handleForcedSessionKickout === "function") {
+          window.AppUI.handleForcedSessionKickout(resJson.message);
+        } else {
+          this.saveActiveSession(null);
+        }
+      }
+      return resJson;
     } catch (err) {
       return {
         status: "NETWORK_ERROR",
@@ -1063,6 +1077,36 @@ class UserAuthManager {
       return { success: true, user: res.user, users: this.users, message: res.message };
     }
     return { success: false, message: (res && res.message) || "Không thể duyệt tài khoản Khách tham quan." };
+  }
+
+  async rejectGuestRemote(targetUserId) {
+    const cleanTargetId = String(targetUserId || "").trim();
+    if (!cleanTargetId) {
+      return { success: false, message: "Thiếu mã tài khoản Khách tham quan cần từ chối." };
+    }
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_UPDATE_PROFILE",
+      operation: "REJECT_GUEST",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId: cleanTargetId,
+      clientIp: this.currentNetworkAddress || "Không xác định"
+    });
+    if (res && res.status === "SUCCESS") {
+      if (Array.isArray(res.users)) this.saveUsers(res.users);
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action: `Từ chối quyền truy cập Khách tham quan qua Google: ${res.user ? res.user.fullName : cleanTargetId} (${cleanTargetId})`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, user: res.user, users: this.users, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể từ chối tài khoản Khách tham quan." };
   }
 
   async resetStaffAuthRemote(targetUserId, rawUsernameForHash, newPassword) {
@@ -2772,7 +2816,10 @@ class CloudSyncAdapter {
     this.LEGACY_CONFIG_KEY = "ODOMS_CLOUD_CONFIG_V3";
     this.STORAGE_ENGINE_STATE_KEY = "ODOMS_ENGINE_STATE_V4";
     this.LEGACY_ENGINE_STATE_KEY = "ODOMS_ENGINE_STATE_V3";
-    this.DEFAULT_ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbz6rZY-zx9nslSBnilGuggzeXFGbAe_3IwaQazglnCoh9lwZ7rrB6IDaAIAdqrfegUb/exec";
+    this.DEFAULT_ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbzErN8aA0OQhr00e1WC66cI3ubhbsEyp7djA_Y3338XZlAwZOny4OuH7_0V9L7ZWVVc/exec";
+    this.DEPRECATED_ENDPOINT_URLS = [
+      "https://script.google.com/macros/s/AKfycbz6rZY-zx9nslSBnilGuggzeXFGbAe_3IwaQazglnCoh9lwZ7rrB6IDaAIAdqrfegUb/exec"
+    ];
     // Danh sách đen (blocklist) duy nhất để phát hiện & thanh lọc bộ dữ liệu cũ (4 nhóm mã phi thời trang & 11 đơn tháng 10)
     this.LEGACY_BLOCKED_SKUS = [
       "SP-TAI-NGHE-02",
@@ -2820,8 +2867,13 @@ class CloudSyncAdapter {
         try {
           const legacyCfg = JSON.parse(legacyCfgRaw);
           if (legacyCfg && !localStorage.getItem(this.STORAGE_CONFIG_KEY)) {
+            const legacyUrl = String(legacyCfg.endpointUrl || "").trim();
+            const resolvedLegacyUrl =
+              !legacyUrl || (this.DEPRECATED_ENDPOINT_URLS || []).includes(legacyUrl)
+                ? this.DEFAULT_ENDPOINT_URL
+                : legacyUrl;
             const migratedCfg = {
-              endpointUrl: legacyCfg.endpointUrl || this.DEFAULT_ENDPOINT_URL,
+              endpointUrl: resolvedLegacyUrl,
               secretToken: legacyCfg.secretToken || "ODOMS_SECURE_TOKEN_2026",
               autoSync: legacyCfg.autoSync !== false,
               lastSyncTime: "Chưa đồng bộ"
@@ -2892,15 +2944,22 @@ class CloudSyncAdapter {
   }
 
   loadConfig() {
-    const defaultUrl = "https://script.google.com/macros/s/AKfycbz6rZY-zx9nslSBnilGuggzeXFGbAe_3IwaQazglnCoh9lwZ7rrB6IDaAIAdqrfegUb/exec";
+    const defaultUrl = this.DEFAULT_ENDPOINT_URL;
     try {
       const raw = localStorage.getItem(this.STORAGE_CONFIG_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (!parsed.endpointUrl) {
-          parsed.endpointUrl = defaultUrl;
+        if (parsed && typeof parsed === "object") {
+          const curUrl = String(parsed.endpointUrl || "").trim();
+          const isDeprecated = Boolean(curUrl && (this.DEPRECATED_ENDPOINT_URLS || []).includes(curUrl));
+          if (!curUrl || isDeprecated) {
+            parsed.endpointUrl = defaultUrl;
+            if (isDeprecated) {
+              localStorage.setItem(this.STORAGE_CONFIG_KEY, JSON.stringify(parsed));
+            }
+          }
+          return parsed;
         }
-        return parsed;
       }
     } catch (e) {
       // Ignore
@@ -3164,6 +3223,28 @@ class CloudSyncAdapter {
     }, 350);
   }
 
+  getActiveSessionToken() {
+    return (
+      (window.userAuth && window.userAuth.currentUser && String(window.userAuth.currentUser.sessionToken || "").trim()) ||
+      ""
+    );
+  }
+
+  handleSessionRevokedResponse(message) {
+    const msg = String(message || "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập.").trim();
+    if (window.AppUI && typeof window.AppUI.handleForcedSessionKickout === "function") {
+      window.AppUI.handleForcedSessionKickout(msg);
+    } else if (window.userAuth && typeof window.userAuth.saveActiveSession === "function") {
+      window.userAuth.saveActiveSession(null);
+    }
+    return {
+      success: false,
+      mode: "SESSION_REVOKED",
+      status: "SESSION_REVOKED",
+      message: msg
+    };
+  }
+
   // 3b. Gửi riêng Nhật ký hoạt động (tuyệt đối không chạm vào DatHang, TonKho, LuuKho, VanDon và không ghi đè NhanSu)
   async pushUsersAndLogsOnly(reason = "AUDIT_LOGS_SYNC") {
     if (this.isSandboxMode) {
@@ -3175,6 +3256,7 @@ class CloudSyncAdapter {
       };
     }
     if (!this.endpointUrl || !this._initialPullSettled) return { success: false, mode: "SKIPPED_BEFORE_PULL" };
+    const sessionToken = this.getActiveSessionToken();
     const payload = {
       action: "AUDIT_LOGS_SYNC",
       reason,
@@ -3182,6 +3264,7 @@ class CloudSyncAdapter {
       secret_token: this.secretToken,
       auditLogs: window.userAuth ? window.userAuth.accessLogs : []
     };
+    if (sessionToken) payload.sessionToken = sessionToken;
     try {
       const response = await fetch(this.endpointUrl, {
         method: "POST",
@@ -3189,6 +3272,9 @@ class CloudSyncAdapter {
         body: JSON.stringify(payload)
       });
       const resJson = await response.json();
+      if (resJson && resJson.status === "SESSION_REVOKED") {
+        return this.handleSessionRevokedResponse(resJson.message);
+      }
       return {
         success: Boolean(resJson && resJson.status === "SUCCESS"),
         mode: "CLOUD_LOGS_ONLY"
@@ -3273,6 +3359,7 @@ class CloudSyncAdapter {
       customerPhone: window.omsEngine ? window.omsEngine.normalizePhoneVN(o.customerPhone) : o.customerPhone
     }));
 
+    const activeTok = this.getActiveSessionToken();
     const payload = {
       action: "SYNC_ALL",
       datasetVersion: this.DATASET_VERSION,
@@ -3283,6 +3370,7 @@ class CloudSyncAdapter {
       shipments: shipmentsList,
       auditLogs: window.userAuth ? window.userAuth.accessLogs : []
     };
+    if (activeTok) payload.sessionToken = activeTok;
 
     try {
       const response = await fetch(this.endpointUrl, {
@@ -3294,6 +3382,11 @@ class CloudSyncAdapter {
       });
 
       const resJson = await response.json();
+      if (resJson && resJson.status === "SESSION_REVOKED") {
+        this.syncStatus = "CLOUD_READY";
+        this.notifyUI();
+        return this.handleSessionRevokedResponse(resJson.message);
+      }
       if (resJson && resJson.status === "SUCCESS") {
         this.syncStatus = "CLOUD_CONNECTED";
         this.updateCloudBaselineFingerprint();
@@ -3370,9 +3463,18 @@ class CloudSyncAdapter {
 
     try {
       const sep = this.endpointUrl.includes("?") ? "&" : "?";
-      const url = `${this.endpointUrl}${sep}action=PULL_ALL&t=${Date.now()}`;
+      const activeTok = this.getActiveSessionToken();
+      const tokParam = activeTok ? `&sessionToken=${encodeURIComponent(activeTok)}` : "";
+      const url = `${this.endpointUrl}${sep}action=PULL_ALL${tokParam}&t=${Date.now()}`;
       const response = await fetch(url, { method: "GET" });
       const resJson = await response.json();
+
+      if (resJson && resJson.status === "SESSION_REVOKED") {
+        this.isPulling = false;
+        this.syncStatus = "CLOUD_READY";
+        this.notifyUI();
+        return this.handleSessionRevokedResponse(resJson.message);
+      }
 
       if (resJson && resJson.status === "SUCCESS" && resJson.data) {
         this.isPulling = true;
@@ -3480,7 +3582,8 @@ class CloudSyncAdapter {
           }
         }
 
-        // 4. Nạp hồ sơ NhanSu sạch & NhatKy (cập nhật quyền phiên hiện tại nếu thay đổi)
+        // 4. Nạp hồ sơ NhanSu sạch & NhatKy (cập nhật quyền phiên hiện tại nếu thay đổi hoặc đá phiên nếu bị từ chối/tạm khóa)
+        let kickedMessage = "";
         if (Array.isArray(users) && users.length > 0 && window.userAuth) {
           const cleanUsers = this.sanitizePulledStaffProfiles(users);
           window.userAuth.saveUsers(cleanUsers);
@@ -3488,9 +3591,36 @@ class CloudSyncAdapter {
             const matchedCur = cleanUsers.find((u) => u.id === window.userAuth.currentUser.id);
             if (matchedCur) {
               if (matchedCur.status !== "ACTIVE") {
-                window.userAuth.saveActiveSession(null);
+                const isRejected = Boolean(
+                  matchedCur.permissions &&
+                    matchedCur.permissions.guestMeta &&
+                    matchedCur.permissions.guestMeta.reviewStatus === "REJECTED"
+                );
+                kickedMessage = isRejected
+                  ? "Tài khoản Google này đã bị từ chối quyền truy cập hệ thống. Vui lòng liên hệ Quản trị hệ thống."
+                  : "Phiên làm việc đã kết thúc hoặc tài khoản hiện đang bị tạm khóa.";
               } else {
                 window.userAuth.saveActiveSession(matchedCur, window.userAuth.currentUser.sessionToken);
+                if (
+                  window.AppUI &&
+                  typeof window.AppUI.isSandboxLockedForCurrentUser === "function" &&
+                  !window.AppUI.isSandboxLockedForCurrentUser()
+                ) {
+                  let hadGuestForcedFlag = false;
+                  try {
+                    hadGuestForcedFlag = localStorage.getItem("ODOMS_GUEST_FORCED_SANDBOX_V1") === "1";
+                    localStorage.removeItem("ODOMS_GUEST_FORCED_SANDBOX_V1");
+                  } catch (e) {}
+                  if (hadGuestForcedFlag) {
+                    this.setSandboxMode(false, { silent: true });
+                    if (typeof window.AppUI.applyRoleBasedAccessControl === "function") {
+                      window.AppUI.applyRoleBasedAccessControl();
+                    }
+                    if (typeof window.AppUI.updateSandboxModeUI === "function") {
+                      window.AppUI.updateSandboxModeUI();
+                    }
+                  }
+                }
               }
             }
           }
@@ -3500,6 +3630,11 @@ class CloudSyncAdapter {
         }
 
         this.isPulling = false;
+        if (kickedMessage) {
+          this.syncStatus = "CLOUD_READY";
+          this.notifyUI();
+          return this.handleSessionRevokedResponse(kickedMessage);
+        }
         this._initialPullSettled = true;
         this.updateCloudBaselineFingerprint();
         this.clearSandboxPendingChanges();
