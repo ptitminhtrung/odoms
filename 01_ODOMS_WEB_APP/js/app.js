@@ -76,6 +76,22 @@ const AppUI = {
   actionDiffBarState: { mode: "NONE", badge: "", message: "", actorUserId: "", actorUsername: "", moduleKey: "" },
   sandboxUnsyncedBannerState: { visible: false, expanded: false, changeCount: 0, summary: "" },
   cloudUrlDrawerOpen: false,
+  activeTabSessionKey: "ODOMS_ACTIVE_TAB_V1",
+  _heartbeatTimerId: null,
+  _heartbeatIntervalMs: 0,
+  _heartbeatInFlight: false,
+  _heartbeatVisibilityBound: false,
+  _lastKnownPendingGuestCount: null,
+  _cornerNoticeHideTimerId: null,
+  _idleWaitTimerId: null,
+  _idleCountdownIntervalId: null,
+  _idleWarningOpen: false,
+  _idleWarningEndsAtMs: 0,
+  _idleLastActivityAtMs: 0,
+  _idleLastActivityThrottleMs: 0,
+  _idleActiveTimeoutSec: 300,
+  _idleActivityListenersBound: false,
+  _idleBoundActivityHandler: null,
 
   init() {
     this.initTheme();
@@ -98,9 +114,27 @@ const AppUI = {
         : null,
       false
     );
-    // Khởi đầu tại Màn hình Đăng nhập (tự động áp dụng màu Sáng/Tối đã lưu gần nhất)
-    this.showLoginScreen();
-    this.switchSidebarTab("dashboard");
+
+    // Khôi phục phiên hợp lệ trên sessionStorage khi tải lại trang (F5) trên cùng tab
+    const restoredSessionUser =
+      window.userAuth &&
+      window.userAuth.currentUser &&
+      window.userAuth.currentUser.id &&
+      String(window.userAuth.currentUser.sessionToken || "").trim() &&
+      window.userAuth.currentUser.status !== "INACTIVE"
+        ? window.userAuth.currentUser
+        : null;
+
+    if (restoredSessionUser) {
+      this.showDashboardScreen({ restoredFromReload: true });
+      this.runRealtimeHeartbeatTick({ immediate: true });
+    } else {
+      if (window.userAuth && window.userAuth.currentUser && typeof window.userAuth.saveActiveSession === "function") {
+        window.userAuth.saveActiveSession(null);
+      }
+      this.showLoginScreen();
+      this.switchSidebarTab("dashboard");
+    }
   },
 
   normalizeThemeKey(rawKey) {
@@ -488,6 +522,7 @@ const AppUI = {
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("keydown", (e) => {
         if (!e || e.key !== "Escape") return;
+        if (this._idleWarningOpen) return;
         const shipMapModal = document.getElementById("shippingMapModal");
         if (shipMapModal && shipMapModal.classList.contains("open")) {
           this.closeShippingMapModal();
@@ -697,6 +732,10 @@ const AppUI = {
   },
 
   showLoginScreen() {
+    this.stopRealtimeHeartbeat();
+    this.stopIdleTimeoutMonitor();
+    this.hideCornerNoticeToast();
+    this._lastKnownPendingGuestCount = null;
     this.closeOtpVerifyModal();
     this.pendingTrustToken = "";
     this.resetTrustChoiceButtons();
@@ -908,7 +947,8 @@ const AppUI = {
     }
   },
 
-  showDashboardScreen() {
+  showDashboardScreen(options = {}) {
+    const opts = options && typeof options === "object" ? options : {};
     this.resetSessionUndoState();
     this.syncSandboxLockForSession();
     if (typeof document !== "undefined") {
@@ -922,11 +962,28 @@ const AppUI = {
     this.updateSandboxModeUI();
     this.updateCloudSyncStatusUI();
     if (typeof document !== "undefined") {
-      const firstAllowed = ["dashboard", "ingest", "inventory", "qr_api", "shipping", "revenue_analytics", "reports", "settings"]
-        .find((t) => this.canViewModule(this.normalizePermModKey(t))) || "settings";
-      this.switchSidebarTab(firstAllowed);
+      let targetTab = "";
+      if (opts.restoredFromReload) {
+        try {
+          const savedTab = String(sessionStorage.getItem(this.activeTabSessionKey) || "").trim();
+          if (savedTab && this.canViewModule(this.normalizePermModKey(savedTab))) {
+            targetTab = savedTab;
+          }
+        } catch (e) {}
+      }
+      if (!targetTab) {
+        targetTab =
+          ["dashboard", "ingest", "inventory", "qr_api", "shipping", "revenue_analytics", "reports", "settings"]
+            .find((t) => this.canViewModule(this.normalizePermModKey(t))) || "settings";
+      }
+      this.switchSidebarTab(targetTab);
       this.renderAll();
     }
+    const localPendingCount = this.getLocalPendingGoogleGuestsCount();
+    this._lastKnownPendingGuestCount = localPendingCount;
+    this.updateStaffPendingBadge(localPendingCount);
+    this.startRealtimeHeartbeat();
+    this.startIdleTimeoutMonitor();
   },
 
   async handleTrustedOneTapLogin() {
@@ -1275,7 +1332,13 @@ const AppUI = {
   },
 
   handleLogout() {
+    this.stopRealtimeHeartbeat();
+    this.stopIdleTimeoutMonitor();
+    this.hideCornerNoticeToast();
     this.resetSessionUndoState();
+    try {
+      sessionStorage.removeItem(this.activeTabSessionKey);
+    } catch (e) {}
     try {
       if (
         typeof window !== "undefined" &&
@@ -1295,7 +1358,13 @@ const AppUI = {
     if (this._isHandlingKickout) return;
     this._isHandlingKickout = true;
     try {
+      this.stopRealtimeHeartbeat();
+      this.stopIdleTimeoutMonitor();
+      this.hideCornerNoticeToast();
       this.resetSessionUndoState();
+      try {
+        sessionStorage.removeItem(this.activeTabSessionKey);
+      } catch (e) {}
       try {
         if (
           typeof window !== "undefined" &&
@@ -1328,6 +1397,544 @@ const AppUI = {
     } finally {
       this._isHandlingKickout = false;
     }
+  },
+
+  // ============================================================================
+  // ĐỒNG BỘ NỀN 2 TẦNG (HEARTBEAT), HUY HIỆU NHÂN SỰ & TỰ ĐĂNG XUẤT KHI RẢNH (v47)
+  // ============================================================================
+  isHeartbeatEnvironmentSupported() {
+    if (!window.cloudSync || !window.cloudSync.endpointUrl) return false;
+    if (typeof window !== "undefined" && window.location) {
+      const proto = String(window.location.protocol || "").toLowerCase();
+      if (proto === "file:") return false;
+    }
+    return typeof fetch === "function";
+  },
+
+  getRealtimeHeartbeatIntervalMs() {
+    const u = window.userAuth && window.userAuth.currentUser;
+    if (!u) return 12000;
+    const isStaffAdmin = Boolean(u.isRoot || (u.permissions && u.permissions.staff && u.permissions.staff.act));
+    const gm = u.permissions && u.permissions.guestMeta;
+    const isPendingGoogleGuest = Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
+    return isStaffAdmin || isPendingGoogleGuest ? 5000 : 12000;
+  },
+
+  hasOpenInputModal() {
+    if (typeof document === "undefined") return false;
+    const modalIds = [
+      "addUserModal",
+      "editUserModal",
+      "userSuspendModal",
+      "confirmDeleteUserModal",
+      "qrCameraScannerModal",
+      "idleTimeoutWarningModal"
+    ];
+    for (let i = 0; i < modalIds.length; i++) {
+      const el = document.getElementById(modalIds[i]);
+      if (el && el.classList && el.classList.contains("open")) {
+        return true;
+      }
+    }
+    const restockPop = document.getElementById("invRestockPopover");
+    if (restockPop && restockPop.classList && !restockPop.classList.contains("hidden")) {
+      return true;
+    }
+    return false;
+  },
+
+  getLocalPendingGoogleGuestsCount() {
+    if (!this.canActModule("staff") || !window.userAuth || !Array.isArray(window.userAuth.users)) {
+      return 0;
+    }
+    return window.userAuth.users.filter((u) => {
+      if (!u || u.isHiddenBackup || u.status !== "ACTIVE") return false;
+      const gm = u.permissions && u.permissions.guestMeta;
+      return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
+    }).length;
+  },
+
+  updateStaffPendingBadge(countOpt) {
+    if (typeof document === "undefined") return;
+    const badgeEl = document.getElementById("navStaffPendingBadge");
+    if (!badgeEl) return;
+    const canManageStaff = this.canActModule("staff");
+    const count = canManageStaff
+      ? Math.max(0, Math.round(Number(countOpt !== undefined && countOpt !== null ? countOpt : this.getLocalPendingGoogleGuestsCount()) || 0))
+      : 0;
+    badgeEl.innerText = String(count);
+    badgeEl.classList.toggle("hidden", !canManageStaff || count <= 0);
+  },
+
+  showCornerNoticeToast(message) {
+    if (typeof document === "undefined") return;
+    const toastEl = document.getElementById("odomsCornerNoticeToast");
+    const textEl = document.getElementById("odomsCornerNoticeText");
+    if (!toastEl) return;
+    if (textEl && message) {
+      textEl.innerText = String(message).trim();
+    }
+    toastEl.classList.remove("hidden");
+    if (this._cornerNoticeHideTimerId && typeof clearTimeout === "function") {
+      clearTimeout(this._cornerNoticeHideTimerId);
+      this._cornerNoticeHideTimerId = null;
+    }
+    if (typeof setTimeout === "function") {
+      this._cornerNoticeHideTimerId = setTimeout(() => {
+        this.hideCornerNoticeToast();
+      }, 9000);
+    }
+  },
+
+  hideCornerNoticeToast() {
+    if (this._cornerNoticeHideTimerId && typeof clearTimeout === "function") {
+      clearTimeout(this._cornerNoticeHideTimerId);
+      this._cornerNoticeHideTimerId = null;
+    }
+    if (typeof document === "undefined") return;
+    const toastEl = document.getElementById("odomsCornerNoticeToast");
+    if (toastEl) toastEl.classList.add("hidden");
+  },
+
+  openStaffFromCornerNotice() {
+    this.hideCornerNoticeToast();
+    if (this.canViewModule("staff")) {
+      this.switchSidebarTab("staff");
+      this.renderStaffManagement();
+    }
+  },
+
+  bindHeartbeatVisibilityListener() {
+    if (this._heartbeatVisibilityBound) return;
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+    this._heartbeatVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      const hasSession = Boolean(
+        window.userAuth &&
+          window.userAuth.currentUser &&
+          String(window.userAuth.currentUser.sessionToken || "").trim()
+      );
+      if (!hasSession) {
+        this.stopRealtimeHeartbeat();
+        return;
+      }
+      if (document.hidden === true) {
+        if (this._heartbeatTimerId && typeof clearInterval === "function") {
+          clearInterval(this._heartbeatTimerId);
+          this._heartbeatTimerId = null;
+        }
+      } else {
+        this.checkIdleElapsedOnResume();
+        if (window.userAuth && window.userAuth.currentUser && String(window.userAuth.currentUser.sessionToken || "").trim()) {
+          this.startRealtimeHeartbeat();
+          this.runRealtimeHeartbeatTick({ immediate: true });
+        }
+      }
+    });
+  },
+
+  startRealtimeHeartbeat() {
+    this.stopRealtimeHeartbeat();
+    const curUser = window.userAuth && window.userAuth.currentUser;
+    if (!curUser || !String(curUser.sessionToken || "").trim()) return;
+    if (!this.isHeartbeatEnvironmentSupported()) return;
+    this.bindHeartbeatVisibilityListener();
+    if (typeof document !== "undefined" && document.hidden === true) {
+      return;
+    }
+    const intervalMs = this.getRealtimeHeartbeatIntervalMs();
+    this._heartbeatIntervalMs = intervalMs;
+    if (typeof setInterval === "function") {
+      this._heartbeatTimerId = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden === true) return;
+        this.runRealtimeHeartbeatTick();
+      }, intervalMs);
+    }
+  },
+
+  stopRealtimeHeartbeat() {
+    if (this._heartbeatTimerId && typeof clearInterval === "function") {
+      clearInterval(this._heartbeatTimerId);
+    }
+    this._heartbeatTimerId = null;
+    this._heartbeatIntervalMs = 0;
+  },
+
+  async runRealtimeHeartbeatTick(options = {}) {
+    const opts = options && typeof options === "object" ? options : {};
+    if (this._heartbeatInFlight) return { status: "IN_FLIGHT" };
+    if (!opts.immediate && typeof document !== "undefined" && document.hidden === true) {
+      return { status: "HIDDEN" };
+    }
+    const curUser = window.userAuth && window.userAuth.currentUser;
+    if (!curUser || !String(curUser.sessionToken || "").trim()) {
+      this.stopRealtimeHeartbeat();
+      return { status: "NO_SESSION" };
+    }
+    if (!this.isHeartbeatEnvironmentSupported()) {
+      return { status: "UNSUPPORTED_ENV" };
+    }
+
+    this._heartbeatInFlight = true;
+    if (window.cloudSync) window.cloudSync._heartbeatInFlight = true;
+    try {
+      const res = await window.cloudSync.sendHeartbeat();
+      if (!res || res.status === "SKIPPED" || res.status === "NETWORK_ERROR") {
+        return res || { status: "NETWORK_ERROR" };
+      }
+      if (res.status === "SESSION_REVOKED" || res.sessionValid === false) {
+        this.handleForcedSessionKickout(res.message);
+        return res;
+      }
+      if (res.status !== "SUCCESS") {
+        return res;
+      }
+
+      // Áp dụng ngay mốc thời gian tự đăng xuất mới nếu quản trị viên vừa chỉnh sửa
+      if (
+        res.idleTimeoutSec !== undefined &&
+        window.userAuth &&
+        window.userAuth.currentUser &&
+        window.userAuth.currentUser.permissions
+      ) {
+        const nextIdleSec =
+          typeof window.clampIdleTimeoutSec === "function"
+            ? window.clampIdleTimeoutSec(res.idleTimeoutSec)
+            : Math.min(300, Math.max(5, Math.round(Number(res.idleTimeoutSec) || 300)));
+        const curAuth = window.userAuth.currentUser.permissions.auth || { skipOtpVerify: false, idleTimeoutSec: 300 };
+        if (Number(curAuth.idleTimeoutSec || 300) !== nextIdleSec) {
+          window.userAuth.currentUser.permissions.auth = Object.assign({}, curAuth, { idleTimeoutSec: nextIdleSec });
+          window.userAuth.saveActiveSession(window.userAuth.currentUser, window.userAuth.currentUser.sessionToken);
+          this.refreshIdleTimeoutConfig();
+        }
+      }
+
+      const isStaffAdmin = this.canActModule("staff");
+      if (isStaffAdmin) {
+        if (typeof res.pendingGuestCount === "number" && Number.isFinite(res.pendingGuestCount)) {
+          const nextPending = Math.max(0, Math.round(res.pendingGuestCount));
+          this.updateStaffPendingBadge(nextPending);
+          if (this._lastKnownPendingGuestCount !== null && nextPending > this._lastKnownPendingGuestCount) {
+            this.showCornerNoticeToast("Có khách tham quan mới truy cập qua tài khoản Google — kiểm tra tại mục Nhân sự.");
+          }
+          this._lastKnownPendingGuestCount = nextPending;
+        }
+      } else {
+        this.updateStaffPendingBadge(0);
+      }
+
+      const srvVer = String(res.dataVersion || "").trim();
+      const prevVer = String((window.cloudSync && window.cloudSync.lastKnownDataVersion) || "").trim();
+      if (!prevVer && srvVer) {
+        window.cloudSync.lastKnownDataVersion = srvVer;
+      } else if (srvVer && prevVer && srvVer !== prevVer) {
+        window.cloudSync.lastKnownDataVersion = srvVer;
+        const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
+        const modalOpen = this.hasOpenInputModal();
+        if (!isSandbox && !modalOpen && typeof window.cloudSync.pullFromCloud === "function") {
+          await window.cloudSync.pullFromCloud({ silent: true });
+        } else if (isStaffAdmin && typeof window.cloudSync.pullStaffUsersSilent === "function") {
+          await window.cloudSync.pullStaffUsersSilent();
+        }
+      }
+
+      // Điều chỉnh chu kỳ quét nếu vai trò / trạng thái chờ duyệt vừa thay đổi
+      const desiredInterval = this.getRealtimeHeartbeatIntervalMs();
+      if (this._heartbeatTimerId && this._heartbeatIntervalMs && desiredInterval !== this._heartbeatIntervalMs) {
+        this.startRealtimeHeartbeat();
+      }
+      return res;
+    } finally {
+      this._heartbeatInFlight = false;
+      if (window.cloudSync) window.cloudSync._heartbeatInFlight = false;
+    }
+  },
+
+  // ============================================================================
+  // BỘ ĐẾM KHÔNG THAO TÁC & HỘP THOẠI CẢNH BÁO ĐẾM NGƯỢC (#idleTimeoutWarningModal)
+  // ============================================================================
+  getCurrentUserIdleTimeoutSec() {
+    const u = window.userAuth && window.userAuth.currentUser;
+    const raw = u && u.permissions && u.permissions.auth ? u.permissions.auth.idleTimeoutSec : 300;
+    return typeof window.clampIdleTimeoutSec === "function"
+      ? window.clampIdleTimeoutSec(raw)
+      : Math.min(300, Math.max(5, Math.round(Number(raw) || 300)));
+  },
+
+  computeIdleTimeoutSchedule(rawSec) {
+    const configSec =
+      typeof window.clampIdleTimeoutSec === "function"
+        ? window.clampIdleTimeoutSec(rawSec)
+        : Math.min(300, Math.max(5, Math.round(Number(rawSec) || 300)));
+    if (configSec >= 120) {
+      return { configSec, idleWaitSec: configSec - 30, warningSec: 30 };
+    }
+    if (configSec >= 45) {
+      return { configSec, idleWaitSec: configSec - 15, warningSec: 15 };
+    }
+    return { configSec, idleWaitSec: configSec, warningSec: 5 };
+  },
+
+  bindIdleActivityListeners() {
+    if (this._idleActivityListenersBound) return;
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    this._idleActivityListenersBound = true;
+    const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"];
+    this._idleBoundActivityHandler = () => {
+      if (this._idleWarningOpen) return;
+      if (!window.userAuth || !window.userAuth.currentUser) return;
+      const now = Date.now();
+      if (now - this._idleLastActivityThrottleMs < 500) return;
+      this._idleLastActivityThrottleMs = now;
+      this.resetIdleActivityTimer();
+    };
+    events.forEach((evtName) => {
+      try {
+        window.addEventListener(evtName, this._idleBoundActivityHandler, { passive: true });
+      } catch (e) {
+        window.addEventListener(evtName, this._idleBoundActivityHandler);
+      }
+    });
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      this._idleBoundVisibilityHandler = () => {
+        if (document.hidden === false) {
+          this.checkIdleElapsedOnResume();
+        }
+      };
+      document.addEventListener("visibilitychange", this._idleBoundVisibilityHandler);
+    }
+  },
+
+  unbindIdleActivityListeners() {
+    if (!this._idleActivityListenersBound) return;
+    if (this._idleBoundActivityHandler && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"];
+      events.forEach((evtName) => {
+        try {
+          window.removeEventListener(evtName, this._idleBoundActivityHandler);
+        } catch (e) {}
+      });
+    }
+    if (this._idleBoundVisibilityHandler && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      try {
+        document.removeEventListener("visibilitychange", this._idleBoundVisibilityHandler);
+      } catch (e) {}
+    }
+    this._idleActivityListenersBound = false;
+    this._idleBoundActivityHandler = null;
+    this._idleBoundVisibilityHandler = null;
+  },
+
+  startIdleTimeoutMonitor() {
+    this.stopIdleTimeoutMonitor();
+    if (!window.userAuth || !window.userAuth.currentUser) return;
+    this._idleActiveTimeoutSec = this.getCurrentUserIdleTimeoutSec();
+    this._idleLastActivityThrottleMs = 0;
+    this.bindIdleActivityListeners();
+    this.resetIdleActivityTimer();
+  },
+
+  stopIdleTimeoutMonitor() {
+    if (this._idleWaitTimerId && typeof clearTimeout === "function") {
+      clearTimeout(this._idleWaitTimerId);
+    }
+    if (this._idleCountdownIntervalId && typeof clearInterval === "function") {
+      clearInterval(this._idleCountdownIntervalId);
+    }
+    this._idleWaitTimerId = null;
+    this._idleCountdownIntervalId = null;
+    this._idleWarningEndsAtMs = 0;
+    this.closeIdleTimeoutWarningModal();
+    this.unbindIdleActivityListeners();
+  },
+
+  refreshIdleTimeoutConfig() {
+    if (!window.userAuth || !window.userAuth.currentUser) {
+      this.stopIdleTimeoutMonitor();
+      return;
+    }
+    const nextSec = this.getCurrentUserIdleTimeoutSec();
+    if (nextSec !== this._idleActiveTimeoutSec || (!this._idleWaitTimerId && !this._idleWarningOpen)) {
+      this._idleActiveTimeoutSec = nextSec;
+      this.closeIdleTimeoutWarningModal();
+      this.startIdleTimeoutMonitor();
+    }
+  },
+
+  _scheduleIdleWaitTimeout(delayMs) {
+    if (this._idleWaitTimerId && typeof clearTimeout === "function") {
+      clearTimeout(this._idleWaitTimerId);
+      this._idleWaitTimerId = null;
+    }
+    if (typeof setTimeout !== "function") return;
+    this._idleWaitTimerId = setTimeout(() => {
+      this._idleWaitTimerId = null;
+      if (!window.userAuth || !window.userAuth.currentUser) return;
+      const elapsedSec = (Date.now() - this._idleLastActivityAtMs) / 1000;
+      const curSched = this.computeIdleTimeoutSchedule(this.getCurrentUserIdleTimeoutSec());
+      const remainingWaitMs = Math.round((curSched.idleWaitSec - elapsedSec) * 1000);
+      if (remainingWaitMs > 150) {
+        if (elapsedSec >= 0.05) {
+          this._scheduleIdleWaitTimeout(remainingWaitMs);
+        }
+        return;
+      }
+      if (elapsedSec >= curSched.idleWaitSec + curSched.warningSec) {
+        this.executeIdleAutoLogout();
+        return;
+      }
+      const remWarnSec = Math.max(1, Math.ceil(curSched.idleWaitSec + curSched.warningSec - elapsedSec));
+      this.openIdleTimeoutWarningModal(Math.min(curSched.warningSec, remWarnSec));
+    }, Math.max(250, Math.round(Number(delayMs) || 1000)));
+  },
+
+  resetIdleActivityTimer() {
+    if (!window.userAuth || !window.userAuth.currentUser) return;
+    if (this._idleWarningOpen) return;
+    this._idleLastActivityAtMs = Date.now();
+    const sched = this.computeIdleTimeoutSchedule(this.getCurrentUserIdleTimeoutSec());
+    this._idleActiveTimeoutSec = sched.configSec;
+    this._scheduleIdleWaitTimeout(Math.max(1000, sched.idleWaitSec * 1000));
+  },
+
+  checkIdleElapsedOnResume() {
+    if (!window.userAuth || !window.userAuth.currentUser) return;
+    if (!this._idleLastActivityAtMs) return;
+    const sched = this.computeIdleTimeoutSchedule(this.getCurrentUserIdleTimeoutSec());
+    const elapsedSec = (Date.now() - this._idleLastActivityAtMs) / 1000;
+    const totalDeadlineSec = sched.idleWaitSec + sched.warningSec;
+    if (this._idleWarningOpen) {
+      if (elapsedSec >= totalDeadlineSec || (this._idleWarningEndsAtMs > 0 && Date.now() >= this._idleWarningEndsAtMs)) {
+        this.executeIdleAutoLogout();
+      } else {
+        const remWarn = Math.max(
+          1,
+          Math.ceil(
+            this._idleWarningEndsAtMs > 0
+              ? (this._idleWarningEndsAtMs - Date.now()) / 1000
+              : totalDeadlineSec - elapsedSec
+          )
+        );
+        if (typeof document !== "undefined") {
+          const valEl = document.getElementById("idleWarningCountdownValue");
+          if (valEl) valEl.innerText = String(remWarn);
+        }
+      }
+      return;
+    }
+    if (elapsedSec >= totalDeadlineSec) {
+      this.executeIdleAutoLogout();
+    } else if (elapsedSec >= sched.idleWaitSec) {
+      const remWarn = Math.max(1, Math.ceil(totalDeadlineSec - elapsedSec));
+      this.openIdleTimeoutWarningModal(Math.min(sched.warningSec, remWarn));
+    } else {
+      const remWaitMs = Math.max(250, Math.ceil((sched.idleWaitSec - elapsedSec) * 1000));
+      this._scheduleIdleWaitTimeout(remWaitMs);
+    }
+  },
+
+  openIdleTimeoutWarningModal(countdownSec) {
+    if (!window.userAuth || !window.userAuth.currentUser) return;
+    const secs = Math.max(1, Math.round(Number(countdownSec) || 5));
+    this._idleWarningOpen = true;
+    this._idleWarningEndsAtMs = Date.now() + secs * 1000;
+    if (this._idleWaitTimerId && typeof clearTimeout === "function") {
+      clearTimeout(this._idleWaitTimerId);
+      this._idleWaitTimerId = null;
+    }
+    if (this._idleCountdownIntervalId && typeof clearInterval === "function") {
+      clearInterval(this._idleCountdownIntervalId);
+      this._idleCountdownIntervalId = null;
+    }
+
+    const updateDisplay = () => {
+      const remSec = Math.max(0, Math.ceil((this._idleWarningEndsAtMs - Date.now()) / 1000));
+      if (typeof document !== "undefined") {
+        const valEl = document.getElementById("idleWarningCountdownValue");
+        if (valEl) valEl.innerText = String(remSec);
+      }
+      if (remSec <= 0) {
+        this.executeIdleAutoLogout();
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      const modal = document.getElementById("idleTimeoutWarningModal");
+      const valEl = document.getElementById("idleWarningCountdownValue");
+      if (valEl) valEl.innerText = String(secs);
+      if (modal) modal.classList.add("open");
+    }
+
+    if (typeof setInterval === "function") {
+      this._idleCountdownIntervalId = setInterval(updateDisplay, 250);
+    }
+  },
+
+  closeIdleTimeoutWarningModal() {
+    this._idleWarningOpen = false;
+    this._idleWarningEndsAtMs = 0;
+    if (this._idleCountdownIntervalId && typeof clearInterval === "function") {
+      clearInterval(this._idleCountdownIntervalId);
+      this._idleCountdownIntervalId = null;
+    }
+    if (typeof document !== "undefined") {
+      const modal = document.getElementById("idleTimeoutWarningModal");
+      if (modal) modal.classList.remove("open");
+    }
+  },
+
+  handleIdleContinueWork() {
+    this.closeIdleTimeoutWarningModal();
+    this._idleLastActivityThrottleMs = Date.now();
+    this.resetIdleActivityTimer();
+  },
+
+  handleIdleLogoutNow() {
+    this.closeIdleTimeoutWarningModal();
+    this.handleLogout();
+  },
+
+  executeIdleAutoLogout() {
+    this.stopIdleTimeoutMonitor();
+    this.stopRealtimeHeartbeat();
+    this.hideCornerNoticeToast();
+    this.resetSessionUndoState();
+    try {
+      sessionStorage.removeItem(this.activeTabSessionKey);
+    } catch (e) {}
+    if (window.userAuth && typeof window.userAuth.logoutRemote === "function") {
+      window.userAuth.logoutRemote();
+    }
+    if (typeof document !== "undefined") {
+      this.showLoginScreen();
+      const errBanner = document.getElementById("loginErrorBanner");
+      if (errBanner) {
+        errBanner.innerText = "Phiên làm việc đã tự động đăng xuất do không có thao tác trong thời gian quy định.";
+        errBanner.classList.remove("hidden");
+      }
+    }
+  },
+
+  selectIdleTimeoutPreset(prefix, secVal) {
+    const clamped =
+      typeof window.clampIdleTimeoutSec === "function"
+        ? window.clampIdleTimeoutSec(secVal)
+        : Math.min(300, Math.max(5, Math.round(Number(secVal) || 300)));
+    const inputId = prefix === "edit" ? "editUserIdleTimeoutSec" : "newUserIdleTimeoutSec";
+    if (typeof document !== "undefined") {
+      const inp = document.getElementById(inputId);
+      if (inp) inp.value = String(clamped);
+    }
+    this.syncIdleTimeoutPresetActive(prefix, clamped);
+  },
+
+  syncIdleTimeoutPresetActive(prefix, rawVal) {
+    if (typeof document === "undefined") return;
+    const num = Math.round(Number(rawVal));
+    document.querySelectorAll(`.idle-preset-btn[data-idle-prefix="${prefix}"]`).forEach((btn) => {
+      const sec = Number(btn.getAttribute("data-idle-sec") || 0);
+      btn.classList.toggle("is-selected", Number.isFinite(num) && sec === num);
+    });
   },
 
   updateSidebarUserProfile() {
@@ -1754,6 +2361,11 @@ const AppUI = {
         .find((t) => this.canViewModule(t)) || "settings";
     }
     this.currentMenuTab = tabKey;
+    if (window.userAuth && window.userAuth.currentUser) {
+      try {
+        sessionStorage.setItem(this.activeTabSessionKey, tabKey);
+      } catch (e) {}
+    }
 
     // Cập nhật trạng thái active cho menu Sidebar
     document.querySelectorAll(".sidebar-menu-item[data-tab]").forEach((btn) => {
@@ -3414,6 +4026,11 @@ const AppUI = {
     const cloudEl = document.getElementById(`${prefix}PermSettingsCloudUrl`);
     const chEl = document.getElementById(`${prefix}PermSettingsChannels`);
     const skipOtpEl = document.getElementById(`${prefix}PermAuthSkipOtp`);
+    const idleEl = document.getElementById(prefix === "edit" ? "editUserIdleTimeoutSec" : "newUserIdleTimeoutSec");
+    const idleTimeoutSec =
+      typeof window.clampIdleTimeoutSec === "function"
+        ? window.clampIdleTimeoutSec(idleEl ? idleEl.value : 300)
+        : Math.min(300, Math.max(5, Math.round(Number(idleEl ? idleEl.value : 300) || 300)));
     out.settings = {
       view: true,
       theme: true,
@@ -3424,7 +4041,8 @@ const AppUI = {
       channels: Boolean(chEl && chEl.checked)
     };
     out.auth = {
-      skipOtpVerify: isRootTarget ? false : Boolean(skipOtpEl && skipOtpEl.checked)
+      skipOtpVerify: isRootTarget ? false : Boolean(skipOtpEl && skipOtpEl.checked),
+      idleTimeoutSec
     };
     return out;
   },
@@ -3448,6 +4066,7 @@ const AppUI = {
     if (typeof window.getDefaultPermissionsForRole === "function") {
       this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole(defaultRole, false), false);
     }
+    this.selectIdleTimeoutPreset("new", 300);
     modal.classList.add("open");
     const nameEl = document.getElementById("newUserFullName");
     if (nameEl && typeof nameEl.focus === "function") nameEl.focus();
@@ -3534,6 +4153,7 @@ const AppUI = {
 
       if (res.success) {
         document.getElementById("addNewUserForm").reset();
+        this.selectIdleTimeoutPreset("new", 300);
         if (customRoleWrap) customRoleWrap.classList.add("hidden");
         if (typeof window.getDefaultPermissionsForRole === "function") {
           this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole("Chuyên viên Điều phối", false), false);
@@ -3672,6 +4292,16 @@ const AppUI = {
     }
 
     this.renderPermissionMatrix("edit", u.permissions, isRoot);
+    const editIdleSec =
+      typeof window.clampIdleTimeoutSec === "function"
+        ? window.clampIdleTimeoutSec(u.permissions && u.permissions.auth ? u.permissions.auth.idleTimeoutSec : 300)
+        : Math.min(300, Math.max(5, Math.round(Number(u.permissions && u.permissions.auth ? u.permissions.auth.idleTimeoutSec : 300) || 300)));
+    const editIdleInp = document.getElementById("editUserIdleTimeoutSec");
+    if (editIdleInp) {
+      editIdleInp.disabled = false;
+      editIdleInp.value = String(editIdleSec);
+    }
+    this.syncIdleTimeoutPresetActive("edit", editIdleSec);
     this.switchEditUserTab("perms");
     modal.classList.add("open");
   },
@@ -3818,7 +4448,25 @@ const AppUI = {
 
     const u = (window.userAuth.users || []).find((item) => item.id === targetUserId);
     const isRootTarget = Boolean(u && (u.isRoot || u.isHiddenBackup));
-    const permissions = isRootTarget ? u.permissions : this.readPermissionMatrix("edit", isRootTarget);
+    const editIdleEl = document.getElementById("editUserIdleTimeoutSec");
+    const editIdleSec =
+      typeof window.clampIdleTimeoutSec === "function"
+        ? window.clampIdleTimeoutSec(editIdleEl ? editIdleEl.value : 300)
+        : Math.min(300, Math.max(5, Math.round(Number(editIdleEl ? editIdleEl.value : 300) || 300)));
+    let permissions;
+    if (isRootTarget) {
+      const baseRootPerms =
+        typeof window.normalizeUserPermissions === "function"
+          ? window.normalizeUserPermissions(u ? u.permissions : null, u ? u.role : finalRole, true, Boolean(u && u.isHiddenBackup))
+          : JSON.parse(JSON.stringify((u && u.permissions) || {}));
+      baseRootPerms.auth = { skipOtpVerify: false, idleTimeoutSec: editIdleSec };
+      permissions = baseRootPerms;
+    } else {
+      permissions = this.readPermissionMatrix("edit", false);
+      if (permissions && permissions.auth) {
+        permissions.auth.idleTimeoutSec = editIdleSec;
+      }
+    }
     let normalizedFinalRole = this.normalizeStaffRoleDisplay(finalRole);
     if (!isRootTarget && u && permissions) {
       const wasGuest = Boolean(
@@ -3873,6 +4521,9 @@ const AppUI = {
         this.applyRoleBasedAccessControl();
         this.renderStaffManagement();
         this.renderAccessLogsTable();
+        if (window.userAuth && window.userAuth.currentUser && window.userAuth.currentUser.id === targetUserId) {
+          this.refreshIdleTimeoutConfig();
+        }
       }
     } finally {
       if (saveBtn) saveBtn.disabled = false;
@@ -5221,6 +5872,7 @@ const AppUI = {
     setElText("badgeShippingCount", activeShippingBadgeCount);
     setElText("badgeFifoCount", activeShippingBadgeCount);
     setElText("badgeBackorderCount", lowStockBadgeCount);
+    this.updateStaffPendingBadge();
   },
 
   renderCharts() {
@@ -10674,6 +11326,11 @@ const AppUI = {
           return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
         })
       : [];
+
+    this.updateStaffPendingBadge(pendingGuests.length);
+    if (canManageStaff) {
+      this._lastKnownPendingGuestCount = pendingGuests.length;
+    }
 
     if (pendingGuests.length === 0) {
       boxEl.classList.add("hidden");

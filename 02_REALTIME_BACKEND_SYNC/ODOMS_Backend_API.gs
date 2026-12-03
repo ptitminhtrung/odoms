@@ -149,6 +149,12 @@ const ODOMS_CONFIG = {
     SERVER_SESSION_TTL_SEC: 21600,
     USERS_CACHE_KEY: "ODOMS_NHANSU_CACHE_V1",
     USERS_CACHE_TTL_SEC: 120,
+    DATA_VERSION_CACHE_KEY: "ODOMS_DATA_VERSION_V1",
+    PENDING_GUESTS_CACHE_KEY: "ODOMS_PENDING_GUESTS_COUNT_V1",
+    DATA_VERSION_TTL_SEC: 21600,
+    DEFAULT_IDLE_TIMEOUT_SEC: 300,
+    MIN_IDLE_TIMEOUT_SEC: 5,
+    MAX_IDLE_TIMEOUT_SEC: 300,
     GOOGLE_CLIENT_ID: "781585084525-288a3ptcr5hrk0t06gcbd76udtt2d63n.apps.googleusercontent.com",
     LEGACY_EXCLUDED_USER_HASH: "1db41e2d5e6c8278d36e6a04d5e6d110d4752083091f6044d0b55e3f14e3c177",
     LEGACY_EXCLUDED_NAME_HASH: "28c8afadd5e215ee7bde9437696a3747d58408f43d86ee43783634279307df10",
@@ -420,6 +426,13 @@ function seedDefaultDataIfEmpty(ss) {
 function doGet(e) {
   try {
     const action = e && e.parameter && e.parameter.action ? String(e.parameter.action).toUpperCase() : "PULL_ALL";
+
+    // Rẽ nhánh siêu nhẹ HEARTBEAT thuần CacheService (0 LockService, 0 SpreadsheetApp khi bộ đệm ấm)
+    if (action === "HEARTBEAT") {
+      const hbToken = e && e.parameter && e.parameter.sessionToken ? String(e.parameter.sessionToken).trim() : "";
+      return jsonResponse(handleHeartbeatFast_(hbToken));
+    }
+
     if (action !== "PING") {
       const clientSessToken = e && e.parameter && e.parameter.sessionToken ? String(e.parameter.sessionToken).trim() : "";
       if (clientSessToken) {
@@ -427,6 +440,7 @@ function doGet(e) {
         if (!sessCheck.ok) {
           return jsonResponse({
             status: "SESSION_REVOKED",
+            sessionValid: false,
             message: sessCheck.message
           });
         }
@@ -447,10 +461,24 @@ function doGet(e) {
 
     autoEncryptTempCredentials_(ss);
     const state = readAllSheetsState(ss, { sanitizeUsersForPull: true });
+    let currentDataVer = "";
+    const pullCache = getScriptCacheSafe_();
+    if (pullCache) {
+      try {
+        const verKey = ODOMS_CONFIG.AUTH_SECURITY.DATA_VERSION_CACHE_KEY;
+        const verTtl = ODOMS_CONFIG.AUTH_SECURITY.DATA_VERSION_TTL_SEC || 21600;
+        currentDataVer = String(pullCache.get(verKey) || "").trim();
+        if (!currentDataVer) {
+          currentDataVer = String(Date.now());
+          pullCache.put(verKey, currentDataVer, verTtl);
+        }
+      } catch (e) {}
+    }
     return jsonResponse({
       status: "SUCCESS",
       action: action,
       datasetVersion: ODOMS_CONFIG.DATASET_VERSION,
+      dataVersion: currentDataVer || String(Date.now()),
       serverTime: formatNowVN(),
       data: state
     });
@@ -483,6 +511,10 @@ function doPost(e) {
   const action = String((payload && payload.action) || "SYNC_ALL").toUpperCase();
 
   // RẼ NHÁNH SỚM (FAST-PATH) TRƯỚC LockService & TRƯỚC SpreadsheetApp
+  if (action === "HEARTBEAT") {
+    return jsonResponse(handleHeartbeatFast_(payload && payload.sessionToken));
+  }
+
   if (action === "AUTH_LOGOUT") {
     return jsonResponse(handleAuthLogoutFast_(payload));
   }
@@ -599,10 +631,12 @@ function doPost(e) {
       }
 
       const syncResult = writeFullStateToSheets(ss, payload);
+      const nextDataVer = bumpDataVersionCache_();
       return jsonResponse({
         status: "SUCCESS",
         action: action,
         datasetVersion: ODOMS_CONFIG.DATASET_VERSION,
+        dataVersion: nextDataVer,
         message:
           "Đã đồng bộ 5 bảng nghiệp vụ lên Sổ Google Sheets (DatHang, TonKho, LuuKho, VanDon, NhatKy) thành công (bảo toàn NhanSu).",
         details: syncResult,
@@ -616,9 +650,11 @@ function doPost(e) {
       // Tự động cập nhật ngược ĐVVC & Mã vận đơn cho các đơn hàng khớp trên DatHang
       const currentState = readAllSheetsState(ss, { sanitizeUsersForPull: true });
       const updatedOrdersCount = writeOrdersSheet(ss, currentState.orders, currentState.shipments);
+      const nextDataVer = bumpDataVersionCache_();
       return jsonResponse({
         status: "SUCCESS",
         action: "SYNC_SHIPMENTS",
+        dataVersion: nextDataVer,
         message: "Đã cập nhật trang tính VanDon và tự động đồng bộ Đơn vị vận chuyển sang trang tính DatHang.",
         details: { shipments: shipCount, orders: updatedOrdersCount },
         serverTime: formatNowVN()
@@ -631,9 +667,11 @@ function doPost(e) {
       if (Array.isArray(payload.auditLogs) && payload.auditLogs.length > 0) {
         logCount = writeAuditLogsSheet(ss, payload.auditLogs);
       }
+      const nextDataVer = bumpDataVersionCache_();
       return jsonResponse({
         status: "SUCCESS",
         action: action,
+        dataVersion: nextDataVer,
         details: { users: 0, auditLogs: logCount },
         message: "Đã đồng bộ Nhật ký hoạt động lên Google Sheets (bảo toàn Đặt hàng, Tồn kho & Nhân sự).",
         serverTime: formatNowVN()
@@ -717,9 +755,11 @@ function doPost(e) {
       });
 
       writeOrdersSheet(ss, currentState.orders, currentState.shipments);
+      const nextDataVer = bumpDataVersionCache_();
       return jsonResponse({
         status: "SUCCESS",
         action: action,
+        dataVersion: nextDataVer,
         addedCount: added,
         totalOrders: currentState.orders.length,
         message: "Đã tiếp nhận " + added + " đơn hàng mới vào trang tính DatHang.",
@@ -1112,6 +1152,18 @@ function readAllSheetsState(ss, options) {
   const parsedUsers = usersRaw.map(function (u) {
     return parseUserSheetRowBackend_(u);
   });
+  const warmCache = getScriptCacheSafe_();
+  if (warmCache && parsedUsers.length > 0) {
+    try {
+      const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
+      warmCache.put(secCfg.USERS_CACHE_KEY, JSON.stringify(parsedUsers), secCfg.USERS_CACHE_TTL_SEC);
+      warmCache.put(
+        secCfg.PENDING_GUESTS_CACHE_KEY,
+        String(countPendingGoogleGuests_(parsedUsers)),
+        secCfg.DATA_VERSION_TTL_SEC || 21600
+      );
+    } catch (e) {}
+  }
   const users = sanitizeUsers
     ? parsedUsers
         .filter(function (u) {
@@ -1331,6 +1383,7 @@ function writeFullStateToSheets(ss, payload) {
     counts.auditLogs = writeAuditLogsSheet(ss, payload.auditLogs);
   }
 
+  bumpDataVersionCache_();
   return counts;
 }
 
@@ -1341,6 +1394,7 @@ function writeOrdersSheet(ss, orders, shipmentsOpt) {
 
   if (!orders || orders.length === 0) {
     applyPhoneTextFormatToSheet(sheet, ODOMS_CONFIG.PHONE_TEXT_COLUMNS.DatHang, 1);
+    bumpDataVersionCache_();
     return 0;
   }
   const effectiveShipments = Array.isArray(shipmentsOpt) ? shipmentsOpt : readShipmentsList(ss);
@@ -1386,6 +1440,7 @@ function writeOrdersSheet(ss, orders, shipmentsOpt) {
   // Bắt buộc đặt định dạng Văn bản thuần "@" cho cột SoDienThoai TRƯỚC khi ghi setValues() để không mất số 0 đầu
   applyPhoneTextFormatToSheet(sheet, ODOMS_CONFIG.PHONE_TEXT_COLUMNS.DatHang, rows.length);
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  bumpDataVersionCache_();
   return rows.length;
 }
 
@@ -1396,6 +1451,7 @@ function writeShipmentsSheet(ss, shipments) {
 
   if (!shipments || shipments.length === 0) {
     applyPhoneTextFormatToSheet(sheet, ODOMS_CONFIG.PHONE_TEXT_COLUMNS.VanDon, 1);
+    bumpDataVersionCache_();
     return 0;
   }
   const nowStr = formatNowVN();
@@ -1430,6 +1486,7 @@ function writeShipmentsSheet(ss, shipments) {
   // Bắt buộc đặt định dạng Văn bản thuần "@" cho 2 cột SoDienThoaiNhan & SoDienThoaiBuuTa TRƯỚC khi ghi setValues()
   applyPhoneTextFormatToSheet(sheet, ODOMS_CONFIG.PHONE_TEXT_COLUMNS.VanDon, rows.length);
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  bumpDataVersionCache_();
   return rows.length;
 }
 
@@ -1487,6 +1544,7 @@ function writeInventoryAndBatchesSheets(ss, inventory) {
     batchSheet.getRange(2, 1, batchRows.length, batchHeaders.length).setValues(batchRows);
   }
 
+  bumpDataVersionCache_();
   return {
     inventoryCount: invRows.length,
     batchCount: batchRows.length
@@ -1500,8 +1558,10 @@ function writeUsersSheet(ss, users) {
 
   if (!users || users.length === 0) {
     invalidateUsersCache_();
+    bumpDataVersionCache_(0);
     return 0;
   }
+  const normalizedUsersForCache = [];
   const rows = users.map(function (u) {
     const roleStr = String(u.role || "Chuyên viên Điều phối");
     const isRootFlag = Boolean(u.isRoot);
@@ -1510,30 +1570,78 @@ function writeUsersSheet(ss, users) {
     const trustedList = Array.isArray(u.trustedDevices) ? u.trustedDevices : [];
     const userHashVal = String(u.userHash || "").trim().toLowerCase();
     const authHashVal = String(u.authHash || "").trim().toLowerCase();
+    const fullNameVal = isHiddenFlag ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_DISPLAY_NAME : String(u.fullName || "");
+    const avatarVal = isHiddenFlag ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_AVATAR : String(u.avatar || "US");
+    const statusVal = String(u.status || "ACTIVE").trim().toUpperCase();
+    const verifyChVal = String(u.verifyChannel || "").trim();
+    const deptVal = u.department || "Phòng Vận hành Đa kênh";
+    const shiftVal = u.shift || "Ca Hành chính (08:00 - 17:00)";
+    const tempUVal = u.tempUsername || (userHashVal ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL : "");
+    const tempPVal = u.tempPassword || (authHashVal ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL : "");
+    const suspendUntilVal = u.suspendUntil || "";
+    const suspendReasonVal = u.suspendReason || "";
+    const createdAtVal = u.createdAt || formatNowVN();
+
+    normalizedUsersForCache.push({
+      id: u.id || "",
+      userHash: userHashVal,
+      authHash: authHashVal,
+      fullName: fullNameVal,
+      avatar: avatarVal,
+      role: roleStr,
+      department: deptVal,
+      shift: shiftVal,
+      status: statusVal,
+      isRoot: isRootFlag,
+      isHiddenBackup: isHiddenFlag,
+      verifyChannel: verifyChVal,
+      permissions: normPerms,
+      trustedDevices: trustedList,
+      tempUsername: tempUVal,
+      tempPassword: tempPVal,
+      suspendUntil: suspendUntilVal,
+      suspendReason: suspendReasonVal,
+      createdAt: createdAtVal
+    });
+
     return [
       u.id || "",
       userHashVal,
       authHashVal,
-      isHiddenFlag ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_DISPLAY_NAME : String(u.fullName || ""),
-      isHiddenFlag ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_AVATAR : String(u.avatar || "US"),
+      fullNameVal,
+      avatarVal,
       roleStr,
-      u.department || "Phòng Vận hành Đa kênh",
-      u.shift || "Ca Hành chính (08:00 - 17:00)",
-      u.status || "ACTIVE",
+      deptVal,
+      shiftVal,
+      statusVal,
       isRootFlag,
       isHiddenFlag,
-      String(u.verifyChannel || "").trim(),
+      verifyChVal,
       JSON.stringify(normPerms),
       JSON.stringify(trustedList),
-      u.tempUsername || (userHashVal ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL : ""),
-      u.tempPassword || (authHashVal ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL : ""),
-      u.suspendUntil || "",
-      u.suspendReason || "",
-      u.createdAt || formatNowVN()
+      tempUVal,
+      tempPVal,
+      suspendUntilVal,
+      suspendReasonVal,
+      createdAtVal
     ];
   });
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
-  invalidateUsersCache_();
+
+  const pendingGuestsCount = countPendingGoogleGuests_(normalizedUsersForCache);
+  const cache = getScriptCacheSafe_();
+  if (cache) {
+    try {
+      cache.put(
+        ODOMS_CONFIG.AUTH_SECURITY.USERS_CACHE_KEY,
+        JSON.stringify(normalizedUsersForCache),
+        ODOMS_CONFIG.AUTH_SECURITY.USERS_CACHE_TTL_SEC
+      );
+    } catch (e) {
+      invalidateUsersCache_();
+    }
+  }
+  bumpDataVersionCache_(pendingGuestsCount);
   return rows.length;
 }
 
@@ -1810,9 +1918,11 @@ function seedFashion2026DataInternal_(ss) {
     ]);
   }
 
+  const nextDataVer = bumpDataVersionCache_();
   return {
     status: "SUCCESS",
     action: "SEED_FASHION_2026",
+    dataVersion: nextDataVer,
     message:
       "Đã xóa sạch dữ liệu cũ và nạp trọn bộ 25 mã Thời trang (40 lô hàng), 30 đơn hàng (01/2026 - 22/11/2026) và 10 vận đơn chuẩn ĐVVC 3 tầng lên Google Sheets; bảo toàn nguyên vẹn trang tính NhanSu.",
     details: {
@@ -3111,7 +3221,23 @@ function generateAvatarInitialsBackend_(fullName) {
   return (secondLast + last).toUpperCase();
 }
 
+function clampIdleTimeoutSec_(val) {
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const defaultSec = Number(secCfg.DEFAULT_IDLE_TIMEOUT_SEC || 300);
+  const minSec = Number(secCfg.MIN_IDLE_TIMEOUT_SEC || 5);
+  const maxSec = Number(secCfg.MAX_IDLE_TIMEOUT_SEC || 300);
+  if (val === undefined || val === null || val === "") {
+    return defaultSec;
+  }
+  const num = Number(val);
+  if (!isFinite(num)) {
+    return defaultSec;
+  }
+  return Math.min(maxSec, Math.max(minSec, Math.round(num)));
+}
+
 function getDefaultPermissionsForRoleBackend_(role, isRoot) {
+  const defaultIdleSec = ODOMS_CONFIG.AUTH_SECURITY.DEFAULT_IDLE_TIMEOUT_SEC || 300;
   if (isRoot) {
     return {
       dashboard: { view: true, act: true },
@@ -3124,7 +3250,7 @@ function getDefaultPermissionsForRoleBackend_(role, isRoot) {
       staff: { view: true, act: true },
       logs: { view: true, act: true },
       settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
-      auth: { skipOtpVerify: false }
+      auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec }
     };
   }
   const r = String(role || "").trim();
@@ -3141,7 +3267,7 @@ function getDefaultPermissionsForRoleBackend_(role, isRoot) {
       staff: { view: true, act: true },
       logs: { view: true, act: true },
       settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: false, channels: true },
-      auth: { skipOtpVerify: false }
+      auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec }
     };
   }
   return {
@@ -3163,11 +3289,12 @@ function getDefaultPermissionsForRoleBackend_(role, isRoot) {
       cloudUrl: false,
       channels: r === "Chuyên viên Điều phối"
     },
-    auth: { skipOtpVerify: false }
+    auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec }
   };
 }
 
 function getGoogleGuestPermissionsBackend_(guestNum, googleName) {
+  const defaultIdleSec = ODOMS_CONFIG.AUTH_SECURITY.DEFAULT_IDLE_TIMEOUT_SEC || 300;
   return {
     dashboard: { view: true, act: false },
     inventory: { view: true, act: false },
@@ -3187,7 +3314,7 @@ function getGoogleGuestPermissionsBackend_(guestNum, googleName) {
       cloudUrl: false,
       channels: false
     },
-    auth: { skipOtpVerify: false },
+    auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec },
     guestMeta: {
       isGoogleGuest: true,
       googleGuestNumber: Number(guestNum) || 1,
@@ -3201,10 +3328,6 @@ function getGoogleGuestPermissionsBackend_(guestNum, googleName) {
 }
 
 function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
-  const isProtectedAdmin = Boolean(isRoot || isHiddenBackup);
-  if (isProtectedAdmin) {
-    return getDefaultPermissionsForRoleBackend_(role, Boolean(isRoot));
-  }
   let parsed = raw;
   if (typeof raw === "string") {
     const trimmed = raw.trim();
@@ -3217,6 +3340,17 @@ function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
     } else {
       parsed = null;
     }
+  }
+  const isProtectedAdmin = Boolean(isRoot || isHiddenBackup);
+  if (isProtectedAdmin) {
+    const rootPerms = getDefaultPermissionsForRoleBackend_(role, Boolean(isRoot));
+    if (parsed && typeof parsed === "object" && parsed.auth && typeof parsed.auth === "object") {
+      if (parsed.auth.idleTimeoutSec !== undefined && parsed.auth.idleTimeoutSec !== null && parsed.auth.idleTimeoutSec !== "") {
+        rootPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(parsed.auth.idleTimeoutSec);
+      }
+    }
+    rootPerms.auth.skipOtpVerify = false;
+    return rootPerms;
   }
   const defaults = getDefaultPermissionsForRoleBackend_(role, false);
   if (!parsed || typeof parsed !== "object") {
@@ -3247,7 +3381,8 @@ function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
   };
   const aSrc = parsed.auth && typeof parsed.auth === "object" ? parsed.auth : {};
   out.auth = {
-    skipOtpVerify: Boolean(aSrc.skipOtpVerify)
+    skipOtpVerify: Boolean(aSrc.skipOtpVerify),
+    idleTimeoutSec: clampIdleTimeoutSec_(aSrc.idleTimeoutSec)
   };
   if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
     const rawRevStatus = String(parsed.guestMeta.reviewStatus || "PENDING").trim().toUpperCase();
@@ -3526,6 +3661,126 @@ function invalidateUsersCache_() {
   } catch (e) {}
 }
 
+function countPendingGoogleGuests_(usersList) {
+  if (!Array.isArray(usersList)) return 0;
+  let count = 0;
+  for (let i = 0; i < usersList.length; i++) {
+    const u = usersList[i];
+    if (!u || u.isHiddenBackup) continue;
+    if (String(u.status || "").trim().toUpperCase() !== "ACTIVE") continue;
+    const gm = u.permissions && u.permissions.guestMeta;
+    if (gm && gm.isGoogleGuest && String(gm.reviewStatus || "").trim().toUpperCase() === "PENDING") {
+      count++;
+    }
+  }
+  return count;
+}
+
+function bumpDataVersionCache_(pendingGuestsCountOpt) {
+  const cache = getScriptCacheSafe_();
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
+  const ttlSec = secCfg.DATA_VERSION_TTL_SEC || 21600;
+  const nowNum = Date.now();
+  let nextVer = String(nowNum);
+  if (cache) {
+    try {
+      const prevRaw = cache.get(secCfg.DATA_VERSION_CACHE_KEY);
+      const prevNum = Number(prevRaw || 0);
+      if (isFinite(prevNum) && prevNum >= nowNum) {
+        nextVer = String(prevNum + 1);
+      }
+      cache.put(secCfg.DATA_VERSION_CACHE_KEY, nextVer, ttlSec);
+      if (
+        pendingGuestsCountOpt !== undefined &&
+        pendingGuestsCountOpt !== null &&
+        isFinite(Number(pendingGuestsCountOpt))
+      ) {
+        cache.put(
+          secCfg.PENDING_GUESTS_CACHE_KEY,
+          String(Math.max(0, Math.round(Number(pendingGuestsCountOpt)))),
+          ttlSec
+        );
+      }
+    } catch (e) {}
+  }
+  return nextVer;
+}
+
+function handleHeartbeatFast_(sessionToken) {
+  const cleanTok = String(sessionToken || "").trim();
+  const check = lookupValidSessionRecord_(null, cleanTok);
+  if (!check.ok) {
+    return {
+      status: "SESSION_REVOKED",
+      sessionValid: false,
+      message: "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập."
+    };
+  }
+  const actor = check.actor;
+  const perms = normalizePermissionsBackend_(
+    actor.permissions,
+    actor.role,
+    Boolean(actor.isRoot),
+    Boolean(actor.isHiddenBackup)
+  );
+  const canManageStaff = Boolean(actor.isRoot || (perms && perms.staff && perms.staff.act));
+
+  const cache = getScriptCacheSafe_();
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
+  const ttlSec = secCfg.DATA_VERSION_TTL_SEC || 21600;
+  let dataVersion = "";
+  let pendingGuestCount = canManageStaff ? null : 0;
+  let liveIdleTimeoutSec = clampIdleTimeoutSec_(perms && perms.auth ? perms.auth.idleTimeoutSec : 300);
+
+  if (cache) {
+    // Đọc trực tiếp idleTimeoutSec của đúng session.userId từ bộ đệm ODOMS_NHANSU_CACHE_V1 (0 mở SpreadsheetApp)
+    try {
+      const rawUsersCache = cache.get(secCfg.USERS_CACHE_KEY);
+      if (rawUsersCache) {
+        const cachedUsersList = JSON.parse(rawUsersCache);
+        if (Array.isArray(cachedUsersList)) {
+          const cachedSelf = cachedUsersList.find(function (u) {
+            return u && u.id === actor.id;
+          });
+          if (cachedSelf && cachedSelf.permissions && cachedSelf.permissions.auth) {
+            liveIdleTimeoutSec = clampIdleTimeoutSec_(cachedSelf.permissions.auth.idleTimeoutSec);
+          }
+        }
+      }
+    } catch (e) {}
+
+    try {
+      dataVersion = String(cache.get(secCfg.DATA_VERSION_CACHE_KEY) || "").trim();
+      if (!dataVersion) {
+        dataVersion = String(Date.now());
+        cache.put(secCfg.DATA_VERSION_CACHE_KEY, dataVersion, ttlSec);
+      }
+      if (canManageStaff) {
+        const rawPending = cache.get(secCfg.PENDING_GUESTS_CACHE_KEY);
+        if (rawPending !== null && rawPending !== undefined && rawPending !== "") {
+          const parsedPending = Number(rawPending);
+          pendingGuestCount = isFinite(parsedPending) ? Math.max(0, Math.round(parsedPending)) : null;
+        } else {
+          pendingGuestCount = null;
+        }
+      }
+    } catch (e) {
+      if (!dataVersion) dataVersion = String(Date.now());
+    }
+  } else {
+    dataVersion = String(Date.now());
+  }
+
+  return {
+    status: "SUCCESS",
+    sessionValid: true,
+    dataVersion: dataVersion,
+    pendingGuestCount: canManageStaff ? pendingGuestCount : 0,
+    idleTimeoutSec: liveIdleTimeoutSec,
+    serverTime: formatNowVN()
+  };
+}
+
 function readAllInternalUsers_(ss) {
   const rows = readSheetObjects(ss, ODOMS_CONFIG.SHEETS.USERS);
   return rows.map(function (u) {
@@ -3552,6 +3807,11 @@ function getCachedInternalUsers_(ss) {
   if (cache && Array.isArray(users) && users.length > 0) {
     try {
       cache.put(secCfg.USERS_CACHE_KEY, JSON.stringify(users), secCfg.USERS_CACHE_TTL_SEC);
+      cache.put(
+        secCfg.PENDING_GUESTS_CACHE_KEY,
+        String(countPendingGoogleGuests_(users)),
+        secCfg.DATA_VERSION_TTL_SEC || 21600
+      );
     } catch (e) {}
   }
   return users;
@@ -3669,6 +3929,31 @@ function onEditAutoEncrypt_(e) {
 
 function onEdit(e) {
   onEditAutoEncrypt_(e);
+  try {
+    const editedSheetName =
+      e && e.range && typeof e.range.getSheet === "function" && e.range.getSheet()
+        ? String(e.range.getSheet().getName() || "").trim()
+        : "";
+    if (editedSheetName === ODOMS_CONFIG.SHEETS.USERS) {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      const freshUsers = readAllInternalUsers_(ss);
+      const cache = getScriptCacheSafe_();
+      if (cache && Array.isArray(freshUsers) && freshUsers.length > 0) {
+        try {
+          cache.put(
+            ODOMS_CONFIG.AUTH_SECURITY.USERS_CACHE_KEY,
+            JSON.stringify(freshUsers),
+            ODOMS_CONFIG.AUTH_SECURITY.USERS_CACHE_TTL_SEC
+          );
+        } catch (cacheErr) {}
+      }
+      bumpDataVersionCache_(countPendingGoogleGuests_(freshUsers));
+    } else {
+      bumpDataVersionCache_();
+    }
+  } catch (err) {
+    bumpDataVersionCache_();
+  }
 }
 
 function upgradeAuthSecurityV5() {
@@ -3738,8 +4023,13 @@ function upgradeAuthSecurityV5() {
         if (Array.isArray(existing.trustedDevices) && existing.trustedDevices.length > 0) {
           seedU.trustedDevices = existing.trustedDevices;
         }
-        if (existingWrap.hasRawPerms && existing.permissions && !seedU.isRoot) {
-          seedU.permissions = normalizePermissionsBackend_(existing.permissions, seedU.role, false);
+        if (existingWrap.hasRawPerms && existing.permissions) {
+          seedU.permissions = normalizePermissionsBackend_(
+            existing.permissions,
+            seedU.role,
+            Boolean(seedU.isRoot),
+            Boolean(seedU.isHiddenBackup)
+          );
         }
         if (existing.status && !seedU.isRoot) seedU.status = existing.status;
       }
@@ -3964,6 +4254,7 @@ function sendSecurityOtpMessage_(channelStr, code6, fullName, clientIp) {
       if (typeof MailApp !== "undefined" && MailApp && typeof MailApp.sendEmail === "function") {
         MailApp.sendEmail({
           to: target,
+          name: "Hệ thống ODOMS",
           subject: "[ODOMS] Mã xác thực 6 số đăng nhập thiết bị mới",
           body: bodyText,
           htmlBody: htmlBody
@@ -5107,6 +5398,10 @@ function handleStaffCreate_(ss, payload) {
     }
   });
 
+  const createPerms = normalizePermissionsBackend_(p.permissions, role, false, false);
+  if (p.idleTimeoutSec !== undefined && p.idleTimeoutSec !== null && p.idleTimeoutSec !== "") {
+    createPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(p.idleTimeoutSec);
+  }
   const newUser = {
     id: "USR-" + String(nextNum).padStart(3, "0"),
     userHash: userHash,
@@ -5120,7 +5415,7 @@ function handleStaffCreate_(ss, payload) {
     isRoot: false,
     isHiddenBackup: false,
     verifyChannel: verifyChannel,
-    permissions: normalizePermissionsBackend_(p.permissions, role, false),
+    permissions: createPerms,
     trustedDevices: [],
     tempUsername: ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL,
     tempPassword: ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL,
@@ -5391,19 +5686,36 @@ function handleStaffUpdateProfile_(ss, payload) {
       target.verifyChannel = nextVc;
     }
   }
+  const requestedIdleRaw =
+    p.permissions && p.permissions.auth && p.permissions.auth.idleTimeoutSec !== undefined && p.permissions.auth.idleTimeoutSec !== null && p.permissions.auth.idleTimeoutSec !== ""
+      ? p.permissions.auth.idleTimeoutSec
+      : p.idleTimeoutSec !== undefined && p.idleTimeoutSec !== null && p.idleTimeoutSec !== ""
+        ? p.idleTimeoutSec
+        : undefined;
+
   if (p.permissions && !target.isRoot && !target.isHiddenBackup) {
     const mergedPerms = normalizePermissionsBackend_(p.permissions, target.role, false, false);
     if (!mergedPerms.guestMeta && prevPerms.guestMeta) {
       mergedPerms.guestMeta = prevPerms.guestMeta;
     }
+    if (requestedIdleRaw !== undefined) {
+      mergedPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
+    }
     target.permissions = mergedPerms;
   } else {
-    target.permissions = normalizePermissionsBackend_(
+    const baseProtectedPerms = normalizePermissionsBackend_(
       target.permissions || prevPerms,
       target.role,
       Boolean(target.isRoot),
       Boolean(target.isHiddenBackup)
     );
+    if (requestedIdleRaw !== undefined) {
+      baseProtectedPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
+    }
+    if (target.isRoot || target.isHiddenBackup) {
+      baseProtectedPerms.auth.skipOtpVerify = false;
+    }
+    target.permissions = baseProtectedPerms;
   }
 
   if (!target.isRoot && !target.isHiddenBackup && target.permissions) {

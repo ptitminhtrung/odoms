@@ -108,6 +108,17 @@ window.ODOMS_PERM_MODULES = [
   { key: "logs", label: "Nhật ký", defaultView: false }
 ];
 
+window.clampIdleTimeoutSec = function clampIdleTimeoutSec(val) {
+  if (val === undefined || val === null || val === "") {
+    return 300;
+  }
+  const num = Number(val);
+  if (!Number.isFinite(num)) {
+    return 300;
+  }
+  return Math.min(300, Math.max(5, Math.round(num)));
+};
+
 window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role, isRoot = false) {
   if (isRoot) {
     return {
@@ -121,7 +132,7 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       staff: { view: true, act: true },
       logs: { view: true, act: true },
       settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
-      auth: { skipOtpVerify: false }
+      auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
     };
   }
   const r = String(role || "").trim();
@@ -137,7 +148,7 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       staff: { view: true, act: true },
       logs: { view: true, act: true },
       settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: false, channels: true },
-      auth: { skipOtpVerify: false }
+      auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
     };
   }
   return {
@@ -159,7 +170,7 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       cloudUrl: false,
       channels: r === "Chuyên viên Điều phối"
     },
-    auth: { skipOtpVerify: false }
+    auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
   };
 };
 
@@ -175,14 +186,11 @@ window.getEmptyCustomPermissions = function getEmptyCustomPermissions() {
     staff: { view: false, act: false },
     logs: { view: false, act: false },
     settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: false, cloudUrl: false, channels: false },
-    auth: { skipOtpVerify: false }
+    auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
   };
 };
 
 window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, isRoot = false, isHiddenBackup = false) {
-  if (isRoot || isHiddenBackup) {
-    return window.getDefaultPermissionsForRole(role, Boolean(isRoot));
-  }
   let parsed = raw;
   if (typeof raw === "string") {
     const trimmed = raw.trim();
@@ -195,6 +203,16 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
     } else {
       parsed = null;
     }
+  }
+  if (isRoot || isHiddenBackup) {
+    const rootPerms = window.getDefaultPermissionsForRole(role, Boolean(isRoot));
+    if (parsed && typeof parsed === "object" && parsed.auth && typeof parsed.auth === "object") {
+      if (parsed.auth.idleTimeoutSec !== undefined && parsed.auth.idleTimeoutSec !== null && parsed.auth.idleTimeoutSec !== "") {
+        rootPerms.auth.idleTimeoutSec = window.clampIdleTimeoutSec(parsed.auth.idleTimeoutSec);
+      }
+    }
+    rootPerms.auth.skipOtpVerify = false;
+    return rootPerms;
   }
   const defaults = window.getDefaultPermissionsForRole(role, false);
   if (!parsed || typeof parsed !== "object") {
@@ -224,7 +242,8 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
   };
   const aSrc = parsed.auth && typeof parsed.auth === "object" ? parsed.auth : {};
   out.auth = {
-    skipOtpVerify: Boolean(aSrc.skipOtpVerify)
+    skipOtpVerify: Boolean(aSrc.skipOtpVerify),
+    idleTimeoutSec: window.clampIdleTimeoutSec(aSrc.idleTimeoutSec)
   };
   if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
     const rawRevStatus = String(parsed.guestMeta.reviewStatus || "PENDING").trim().toUpperCase();
@@ -480,9 +499,10 @@ class UserAuthManager {
       const raw = sessionStorage.getItem(this.SESSION_USER_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.id) {
+        const tok = String((parsed && parsed.sessionToken) || "").trim();
+        if (parsed && parsed.id && tok) {
           const clean = this.sanitizeClientProfile(parsed);
-          clean.sessionToken = String(parsed.sessionToken || "");
+          clean.sessionToken = tok;
           return clean;
         }
       }
@@ -493,7 +513,7 @@ class UserAuthManager {
   saveActiveSession(user, sessionToken = "") {
     if (user && user.id) {
       const clean = this.sanitizeClientProfile(user);
-      clean.sessionToken = String(sessionToken || user.sessionToken || "");
+      clean.sessionToken = String(sessionToken || user.sessionToken || "").trim();
       this.currentUser = clean;
       try {
         sessionStorage.setItem(this.SESSION_USER_KEY, JSON.stringify(clean));
@@ -1032,6 +1052,9 @@ class UserAuthManager {
       if (Array.isArray(res.users)) this.saveUsers(res.users);
       if (this.currentUser && this.currentUser.id === targetUserId && res.user) {
         this.saveActiveSession(res.user, this.currentUser.sessionToken);
+        if (window.AppUI && typeof window.AppUI.refreshIdleTimeoutConfig === "function") {
+          window.AppUI.refreshIdleTimeoutConfig();
+        }
       }
       this.recordAccessLog(
         {
@@ -1250,8 +1273,13 @@ class UserAuthManager {
     if (updatedData.verifyChannel !== undefined) {
       user.verifyChannel = String(updatedData.verifyChannel || "").trim();
     }
-    if (updatedData.permissions && !user.isRoot) {
-      user.permissions = window.normalizeUserPermissions(updatedData.permissions, user.role, false);
+    if (updatedData.permissions) {
+      user.permissions = window.normalizeUserPermissions(
+        updatedData.permissions,
+        user.role,
+        Boolean(user.isRoot),
+        Boolean(user.isHiddenBackup)
+      );
     }
     user.avatar = this.generateAvatarInitials(user.fullName);
 
@@ -2816,9 +2844,10 @@ class CloudSyncAdapter {
     this.LEGACY_CONFIG_KEY = "ODOMS_CLOUD_CONFIG_V3";
     this.STORAGE_ENGINE_STATE_KEY = "ODOMS_ENGINE_STATE_V4";
     this.LEGACY_ENGINE_STATE_KEY = "ODOMS_ENGINE_STATE_V3";
-    this.DEFAULT_ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbzErN8aA0OQhr00e1WC66cI3ubhbsEyp7djA_Y3338XZlAwZOny4OuH7_0V9L7ZWVVc/exec";
+    this.DEFAULT_ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbzGbewh_ryStexjHWkYPrcc4fxNz7QITcubagebGuYHY6rqi7dnPS5dMHSCGxjpWJkX/exec";
     this.DEPRECATED_ENDPOINT_URLS = [
-      "https://script.google.com/macros/s/AKfycbz6rZY-zx9nslSBnilGuggzeXFGbAe_3IwaQazglnCoh9lwZ7rrB6IDaAIAdqrfegUb/exec"
+      "https://script.google.com/macros/s/AKfycbz6rZY-zx9nslSBnilGuggzeXFGbAe_3IwaQazglnCoh9lwZ7rrB6IDaAIAdqrfegUb/exec",
+      "https://script.google.com/macros/s/AKfycbzErN8aA0OQhr00e1WC66cI3ubhbsEyp7djA_Y3338XZlAwZOny4OuH7_0V9L7ZWVVc/exec"
     ];
     // Danh sách đen (blocklist) duy nhất để phát hiện & thanh lọc bộ dữ liệu cũ (4 nhóm mã phi thời trang & 11 đơn tháng 10)
     this.LEGACY_BLOCKED_SKUS = [
@@ -2844,6 +2873,9 @@ class CloudSyncAdapter {
     this.sandboxPendingChanges = [];
     this.pushDebounceTimer = null;
     this.userPushDebounceTimer = null;
+    this.lastKnownDataVersion = "";
+    this.lastPendingGuestCount = null;
+    this._heartbeatInFlight = false;
 
     this.purgeLegacyStorageCache();
     const savedCfg = this.loadConfig();
@@ -3388,6 +3420,9 @@ class CloudSyncAdapter {
         return this.handleSessionRevokedResponse(resJson.message);
       }
       if (resJson && resJson.status === "SUCCESS") {
+        if (resJson.dataVersion) {
+          this.lastKnownDataVersion = String(resJson.dataVersion).trim();
+        }
         this.syncStatus = "CLOUD_CONNECTED";
         this.updateCloudBaselineFingerprint();
         this.clearSandboxPendingChanges();
@@ -3441,8 +3476,126 @@ class CloudSyncAdapter {
       .filter(Boolean);
   }
 
+  // Nhịp kiểm tra nền siêu nhẹ (POST thuần CacheService phía máy chủ, 0 khóa ghi, không đưa sessionToken lên URL)
+  async sendHeartbeat() {
+    if (!this.endpointUrl || typeof fetch !== "function") {
+      return { status: "SKIPPED" };
+    }
+    const activeTok = this.getActiveSessionToken();
+    if (!activeTok) {
+      return { status: "SKIPPED" };
+    }
+    try {
+      const response = await fetch(this.endpointUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "HEARTBEAT",
+          sessionToken: activeTok
+        })
+      });
+      const resJson = await response.json();
+      if (
+        resJson &&
+        resJson.status === "SUCCESS" &&
+        resJson.idleTimeoutSec !== undefined &&
+        resJson.idleTimeoutSec !== null &&
+        window.userAuth &&
+        window.userAuth.currentUser &&
+        window.userAuth.currentUser.permissions
+      ) {
+        const nextIdleSec =
+          typeof window.clampIdleTimeoutSec === "function"
+            ? window.clampIdleTimeoutSec(resJson.idleTimeoutSec)
+            : Math.min(300, Math.max(5, Math.round(Number(resJson.idleTimeoutSec) || 300)));
+        const curAuth = window.userAuth.currentUser.permissions.auth || { skipOtpVerify: false, idleTimeoutSec: 300 };
+        if (Number(curAuth.idleTimeoutSec || 300) !== nextIdleSec) {
+          window.userAuth.currentUser.permissions.auth = Object.assign({}, curAuth, { idleTimeoutSec: nextIdleSec });
+          window.userAuth.saveActiveSession(window.userAuth.currentUser, window.userAuth.currentUser.sessionToken);
+          if (window.AppUI && typeof window.AppUI.refreshIdleTimeoutConfig === "function") {
+            window.AppUI.refreshIdleTimeoutConfig();
+          }
+        }
+      }
+      return resJson && typeof resJson === "object" ? resJson : { status: "NETWORK_ERROR" };
+    } catch (err) {
+      return { status: "NETWORK_ERROR" };
+    }
+  }
+
+  // Chỉ tải làm mới danh sách nhân sự/khách chờ duyệt mà không đóng hộp thoại đang mở và không ghi đè dữ liệu thử nghiệm
+  async pullStaffUsersSilent() {
+    if (!this.endpointUrl || typeof fetch !== "function" || !window.userAuth) {
+      return { success: false, mode: "SKIPPED" };
+    }
+    try {
+      const sep = this.endpointUrl.includes("?") ? "&" : "?";
+      const activeTok = this.getActiveSessionToken();
+      const tokParam = activeTok ? `&sessionToken=${encodeURIComponent(activeTok)}` : "";
+      const url = `${this.endpointUrl}${sep}action=PULL_ALL${tokParam}&t=${Date.now()}`;
+      const response = await fetch(url, { method: "GET" });
+      const resJson = await response.json();
+      if (resJson && resJson.status === "SESSION_REVOKED") {
+        return this.handleSessionRevokedResponse(resJson.message);
+      }
+      if (resJson && resJson.status === "SUCCESS" && resJson.data) {
+        if (resJson.dataVersion) {
+          this.lastKnownDataVersion = String(resJson.dataVersion).trim();
+        }
+        const { users } = resJson.data;
+        if (Array.isArray(users) && users.length > 0) {
+          const cleanUsers = this.sanitizePulledStaffProfiles(users);
+          window.userAuth.users = cleanUsers;
+          if (!this.isSandboxMode) {
+            try {
+              localStorage.setItem(window.userAuth.STORAGE_USERS_KEY, JSON.stringify(cleanUsers));
+            } catch (e) {}
+          }
+          if (window.userAuth.currentUser && !window.userAuth.currentUser.isHiddenBackup) {
+            const matchedCur = cleanUsers.find((u) => u.id === window.userAuth.currentUser.id);
+            if (matchedCur) {
+              if (matchedCur.status !== "ACTIVE") {
+                const isRejected = Boolean(
+                  matchedCur.permissions &&
+                    matchedCur.permissions.guestMeta &&
+                    matchedCur.permissions.guestMeta.reviewStatus === "REJECTED"
+                );
+                const msg = isRejected
+                  ? "Tài khoản Google này đã bị từ chối quyền truy cập hệ thống. Vui lòng liên hệ Quản trị hệ thống."
+                  : "Phiên làm việc đã kết thúc hoặc tài khoản hiện đang bị tạm khóa.";
+                return this.handleSessionRevokedResponse(msg);
+              }
+              window.userAuth.saveActiveSession(matchedCur, window.userAuth.currentUser.sessionToken);
+              if (window.AppUI && typeof window.AppUI.refreshIdleTimeoutConfig === "function") {
+                window.AppUI.refreshIdleTimeoutConfig();
+              }
+            }
+          }
+          if (window.AppUI) {
+            if (typeof window.AppUI.renderStaffManagement === "function") {
+              window.AppUI.renderStaffManagement();
+            }
+            if (typeof window.AppUI.updateStaffPendingBadge === "function") {
+              window.AppUI.updateStaffPendingBadge();
+            }
+          }
+        }
+        return { success: true, mode: "STAFF_ONLY" };
+      }
+      return { success: false, mode: "INVALID_RESPONSE" };
+    } catch (e) {
+      return { success: false, mode: "ERROR" };
+    }
+  }
+
+  async pullFromCloud(options = {}) {
+    const silentFlag = typeof options === "boolean" ? options : Boolean(options && options.silent);
+    return this.pullStateFromCloud(silentFlag);
+  }
+
   // 5. Tải dữ liệu chuẩn từ Google Sheets về ứng dụng ODOMS
-  async pullStateFromCloud(silent = false) {
+  async pullStateFromCloud(silentOrOpts = false) {
+    const silent = typeof silentOrOpts === "object" && silentOrOpts !== null ? Boolean(silentOrOpts.silent) : Boolean(silentOrOpts);
     if (!this.endpointUrl) {
       const restored = this.restoreLocalStateSnapshot();
       this.updateCloudBaselineFingerprint();
@@ -3477,6 +3630,9 @@ class CloudSyncAdapter {
       }
 
       if (resJson && resJson.status === "SUCCESS" && resJson.data) {
+        if (resJson.dataVersion) {
+          this.lastKnownDataVersion = String(resJson.dataVersion).trim();
+        }
         this.isPulling = true;
         const { orders, inventory, shipments, users, auditLogs } = resJson.data;
 
@@ -3601,6 +3757,9 @@ class CloudSyncAdapter {
                   : "Phiên làm việc đã kết thúc hoặc tài khoản hiện đang bị tạm khóa.";
               } else {
                 window.userAuth.saveActiveSession(matchedCur, window.userAuth.currentUser.sessionToken);
+                if (window.AppUI && typeof window.AppUI.refreshIdleTimeoutConfig === "function") {
+                  window.AppUI.refreshIdleTimeoutConfig();
+                }
                 if (
                   window.AppUI &&
                   typeof window.AppUI.isSandboxLockedForCurrentUser === "function" &&
@@ -3652,6 +3811,9 @@ class CloudSyncAdapter {
           );
         }
         this.notifyUI(true);
+        if (window.AppUI && typeof window.AppUI.updateStaffPendingBadge === "function") {
+          window.AppUI.updateStaffPendingBadge();
+        }
         return {
           success: true,
           mode: "CLOUD",

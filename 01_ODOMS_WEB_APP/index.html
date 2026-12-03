@@ -15,7 +15,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261124_v46" />
+  <link rel="stylesheet" href="css/style.css?v=20261124_v47" />
   <!-- Thư viện SheetJS hỗ trợ đọc/xuất trực tiếp file Excel .xlsx -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -306,11 +306,12 @@
         <div class="sidebar-group-label">HỆ THỐNG</div>
         <ul class="sidebar-menu-list">
           <li>
-            <button class="sidebar-menu-item" data-tab="staff" data-admin-only="true" onclick="AppUI.switchSidebarTab('staff')">
+            <button class="sidebar-menu-item" data-tab="staff" data-view="staff" data-admin-only="true" onclick="AppUI.switchSidebarTab('staff')">
               <span class="menu-item-left">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 Nhân sự
               </span>
+              <span id="navStaffPendingBadge" class="menu-badge orange hidden" title="Số khách tham quan mới chờ duyệt">0</span>
             </button>
           </li>
           <li>
@@ -3898,10 +3899,10 @@
   </div>
 
   <!-- Nạp các module JavaScript -->
-  <script src="js/mock_data.js?v=20261124_v46"></script>
-  <script src="js/oms_engine.js?v=20261124_v46"></script>
-  <script src="js/excel_handler.js?v=20261124_v46"></script>
-  <script src="js/app.js?v=20261124_v46"></script>
+  <script src="js/mock_data.js?v=20261124_v47"></script>
+  <script src="js/oms_engine.js?v=20261124_v47"></script>
+  <script src="js/excel_handler.js?v=20261124_v47"></script>
+  <script src="js/app.js?v=20261124_v47"></script>
 
   <!-- HỘP THOẠI HÀNH TRÌNH GIAO NHẬN PHẲNG 0PX (#shippingMapModal, v33) -->
   <div id="shippingMapModal" class="modal-backdrop odoms-flat-modal-backdrop ship-map-modal-backdrop" onclick="if(event.target===this) AppUI.closeShippingMapModal()">
@@ -4049,6 +4050,32 @@
             </div>
 
             <div class="odoms-field odoms-col-span-2">
+              <label class="odoms-field-label" for="newUserIdleTimeoutSec">Thời gian tự động đăng xuất khi không thao tác (giây)</label>
+              <div class="idle-timeout-config-box">
+                <div class="idle-timeout-input-row">
+                  <input
+                    type="number"
+                    id="newUserIdleTimeoutSec"
+                    class="form-control odoms-ctrl-34 idle-timeout-number-input"
+                    min="5"
+                    max="300"
+                    step="1"
+                    value="300"
+                    oninput="AppUI.syncIdleTimeoutPresetActive('new', this.value)"
+                  />
+                  <div class="idle-timeout-presets" role="group" aria-label="Chọn nhanh thời gian tự động đăng xuất">
+                    <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="new" data-idle-sec="5" onclick="AppUI.selectIdleTimeoutPreset('new', 5)">5 giây</button>
+                    <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="new" data-idle-sec="30" onclick="AppUI.selectIdleTimeoutPreset('new', 30)">30 giây</button>
+                    <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="new" data-idle-sec="60" onclick="AppUI.selectIdleTimeoutPreset('new', 60)">1 phút</button>
+                    <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="new" data-idle-sec="180" onclick="AppUI.selectIdleTimeoutPreset('new', 180)">3 phút</button>
+                    <button type="button" class="btn btn-outline idle-preset-btn is-selected" data-idle-prefix="new" data-idle-sec="300" onclick="AppUI.selectIdleTimeoutPreset('new', 300)">5 phút</button>
+                  </div>
+                </div>
+                <p class="idle-timeout-hint">Từ 5 giây đến 5 phút (300 giây). Hệ thống sẽ hiện bảng đếm ngược trước khi tự đăng xuất.</p>
+              </div>
+            </div>
+
+            <div class="odoms-field odoms-col-span-2">
               <label class="odoms-field-label">Ma trận phân quyền chi tiết (Xem / Thao tác theo từng phân hệ)</label>
               <div id="newUserPermMatrixBox" class="perm-matrix-wrap"></div>
             </div>
@@ -4155,6 +4182,32 @@
               </div>
 
               <div class="odoms-field odoms-col-span-2">
+                <label class="odoms-field-label" for="editUserIdleTimeoutSec">Thời gian tự động đăng xuất khi không thao tác (giây)</label>
+                <div class="idle-timeout-config-box">
+                  <div class="idle-timeout-input-row">
+                    <input
+                      type="number"
+                      id="editUserIdleTimeoutSec"
+                      class="form-control odoms-ctrl-34 idle-timeout-number-input"
+                      min="5"
+                      max="300"
+                      step="1"
+                      value="300"
+                      oninput="AppUI.syncIdleTimeoutPresetActive('edit', this.value)"
+                    />
+                    <div class="idle-timeout-presets" role="group" aria-label="Chọn nhanh thời gian tự động đăng xuất">
+                      <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="edit" data-idle-sec="5" onclick="AppUI.selectIdleTimeoutPreset('edit', 5)">5 giây</button>
+                      <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="edit" data-idle-sec="30" onclick="AppUI.selectIdleTimeoutPreset('edit', 30)">30 giây</button>
+                      <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="edit" data-idle-sec="60" onclick="AppUI.selectIdleTimeoutPreset('edit', 60)">1 phút</button>
+                      <button type="button" class="btn btn-outline idle-preset-btn" data-idle-prefix="edit" data-idle-sec="180" onclick="AppUI.selectIdleTimeoutPreset('edit', 180)">3 phút</button>
+                      <button type="button" class="btn btn-outline idle-preset-btn is-selected" data-idle-prefix="edit" data-idle-sec="300" onclick="AppUI.selectIdleTimeoutPreset('edit', 300)">5 phút</button>
+                    </div>
+                  </div>
+                  <p class="idle-timeout-hint">Từ 5 giây đến 5 phút (300 giây). Hệ thống sẽ hiện bảng đếm ngược trước khi tự đăng xuất.</p>
+                </div>
+              </div>
+
+              <div class="odoms-field odoms-col-span-2">
                 <label class="odoms-field-label">Ma trận phân quyền chi tiết (Xem / Thao tác theo từng phân hệ)</label>
                 <div id="editUserPermMatrixBox" class="perm-matrix-wrap"></div>
               </div>
@@ -4257,6 +4310,61 @@
         </button>
         <button type="button" class="btn btn-outline odoms-btn-34" onclick="AppUI.closeWaybillPreviewModal()">
           Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THÔNG BÁO GÓC MÀN HÌNH KHI CÓ KHÁCH THAM QUAN MỚI QUA GOOGLE (PHẲNG 0PX, v47) -->
+  <div id="odomsCornerNoticeToast" class="odoms-corner-notice hidden" role="status" aria-live="polite">
+    <div class="odoms-corner-notice-body">
+      <div class="odoms-corner-notice-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+      </div>
+      <div class="odoms-corner-notice-text" id="odomsCornerNoticeText">
+        Có khách tham quan mới truy cập qua tài khoản Google — kiểm tra tại mục Nhân sự.
+      </div>
+      <button type="button" class="odoms-corner-notice-close" onclick="AppUI.hideCornerNoticeToast()" title="Đóng thông báo" aria-label="Đóng thông báo">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="odoms-corner-notice-actions">
+      <button type="button" id="btnCornerNoticeGoStaff" class="btn btn-primary odoms-btn-30" onclick="AppUI.openStaffFromCornerNotice()">
+        Mở mục Nhân sự
+      </button>
+    </div>
+  </div>
+
+  <!-- HỘP THOẠI CẢNH BÁO TỰ ĐỘNG ĐĂNG XUẤT KHI KHÔNG THAO TÁC (PHẲNG 0PX, v47) -->
+  <div id="idleTimeoutWarningModal" class="modal-backdrop odoms-flat-modal-backdrop idle-warning-backdrop">
+    <div class="modal-dialog odoms-flat-modal odoms-flat-modal-sm idle-warning-dialog" role="alertdialog" aria-modal="true" aria-labelledby="idleWarningModalTitle" aria-describedby="idleWarningModalDesc">
+      <div class="odoms-modal-header">
+        <div class="odoms-modal-title-group">
+          <h3 id="idleWarningModalTitle" class="odoms-modal-title">Cảnh báo tự động đăng xuất</h3>
+          <p class="odoms-modal-subtitle">Hệ thống tự bảo vệ phiên làm việc khi không có thao tác</p>
+        </div>
+      </div>
+      <div class="odoms-modal-body idle-warning-body">
+        <div class="idle-countdown-box">
+          <div id="idleWarningCountdownValue" class="idle-countdown-number">30</div>
+          <div class="idle-countdown-unit">giây còn lại</div>
+        </div>
+        <p id="idleWarningModalDesc" class="idle-warning-desc">
+          Phiên làm việc sắp tự động đăng xuất do không có thao tác. Chọn Tiếp tục làm việc để giữ phiên.
+        </p>
+      </div>
+      <div class="odoms-modal-footer odoms-modal-footer-center idle-warning-footer">
+        <button type="button" id="btnIdleContinueWork" class="btn btn-primary odoms-btn-34" onclick="AppUI.handleIdleContinueWork()">
+          Tiếp tục làm việc
+        </button>
+        <button type="button" id="btnIdleLogoutNow" class="btn btn-outline odoms-btn-34" onclick="AppUI.handleIdleLogoutNow()">
+          Đăng xuất ngay
         </button>
       </div>
     </div>

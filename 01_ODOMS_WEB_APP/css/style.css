@@ -21728,6 +21728,286 @@ section.oms-view-section[data-views="reports"] .rep-pop-foot {
   color: #FECACA;
 }
 
+/* ============================================================================
+   NÂNG CẤP v47 — HUY HIỆU NHÂN SỰ, CẤU HÌNH TỰ ĐĂNG XUẤT & CẢNH BÁO ĐẾM NGƯỢC (0PX)
+   ============================================================================ */
+.menu-badge.hidden {
+  display: none !important;
+}
+
+.idle-timeout-config-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--theme-surface-muted, #F8FAFC);
+  border: 1px solid var(--theme-border, #CBD5E1);
+  border-radius: 0px !important;
+  box-shadow: none !important;
+}
+
+.idle-timeout-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.idle-timeout-number-input {
+  width: 112px;
+  flex: 0 0 112px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+}
+
+.idle-timeout-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.idle-preset-btn {
+  height: 34px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: #FFFFFF;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  transform: none !important;
+  cursor: pointer;
+}
+
+.idle-preset-btn:hover:not(:disabled) {
+  background: #EEF5FF;
+  border-color: #1877FF;
+  color: #1877FF;
+  transform: none !important;
+}
+
+.idle-preset-btn.is-selected {
+  background: #EEF5FF;
+  border-color: #1877FF;
+  color: #1877FF;
+  font-weight: 700;
+}
+
+.idle-timeout-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+[data-theme="dark"] .idle-timeout-config-box {
+  background: #0F172A;
+  border-color: #273549;
+}
+
+[data-theme="dark"] .idle-preset-btn {
+  background: #151F32;
+  color: #CBD5E1;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .idle-preset-btn:hover:not(:disabled),
+[data-theme="dark"] .idle-preset-btn.is-selected {
+  background: #172A45;
+  border-color: #3B82F6;
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .idle-timeout-hint {
+  color: #94A3B8;
+}
+
+/* Thông báo góc màn hình cho quản trị khi có khách tham quan mới qua Google */
+.odoms-corner-notice {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 9800;
+  width: min(390px, calc(100vw - 32px));
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 1px solid #1877FF;
+  border-left: 4px solid #1877FF;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.odoms-corner-notice.hidden {
+  display: none !important;
+}
+
+.odoms-corner-notice-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.odoms-corner-notice-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #EEF5FF;
+  color: #1877FF;
+  border: 1px solid #BFDBFE;
+  border-radius: 0px !important;
+}
+
+.odoms-corner-notice-text {
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.odoms-corner-notice-close {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #64748B;
+  border: 1px solid transparent;
+  border-radius: 0px !important;
+  cursor: pointer;
+}
+
+.odoms-corner-notice-close:hover {
+  background: #EEF5FF;
+  border-color: #1877FF;
+  color: #1877FF;
+}
+
+.odoms-corner-notice-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+[data-theme="dark"] .odoms-corner-notice {
+  background: #151F32;
+  color: #F8FAFC;
+  border-color: #3B82F6;
+  border-left-color: #60A5FA;
+}
+
+[data-theme="dark"] .odoms-corner-notice-icon {
+  background: #172A45;
+  color: #60A5FA;
+  border-color: #2563EB;
+}
+
+[data-theme="dark"] .odoms-corner-notice-text {
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .odoms-corner-notice-close {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .odoms-corner-notice-close:hover {
+  background: #172A45;
+  border-color: #3B82F6;
+  color: #60A5FA;
+}
+
+/* Hộp thoại cảnh báo đếm ngược tự động đăng xuất (#idleTimeoutWarningModal) */
+.idle-warning-backdrop {
+  z-index: 10500 !important;
+}
+
+.idle-warning-dialog {
+  max-width: 440px;
+  width: min(440px, calc(100vw - 28px));
+  border-radius: 0px !important;
+  box-shadow: none !important;
+}
+
+.idle-warning-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.idle-countdown-box {
+  width: 100%;
+  padding: 14px 16px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 0px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.idle-countdown-number {
+  font-size: 40px;
+  line-height: 1.1;
+  font-weight: 800;
+  color: #DC2626;
+  font-variant-numeric: tabular-nums;
+}
+
+.idle-countdown-unit {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #991B1B;
+}
+
+.idle-warning-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.idle-warning-footer {
+  gap: 10px;
+}
+
+[data-theme="dark"] .idle-countdown-box {
+  background: #2A1215;
+  border-color: #7F1D1D;
+}
+
+[data-theme="dark"] .idle-countdown-number {
+  color: #F87171;
+}
+
+[data-theme="dark"] .idle-countdown-unit {
+  color: #FCA5A5;
+}
+
+[data-theme="dark"] .idle-warning-desc {
+  color: #CBD5E1;
+}
+
+
 
 
 
