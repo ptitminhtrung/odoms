@@ -67,10 +67,13 @@ const AppUI = {
   waybillOrderPickerOpen: false,
   waybillOrderPickerTab: "UNISSUED",
   waybillOrderPickerSearchQuery: "",
+  simProductPickerOpen: false,
+  simProductPickerCategory: "ALL",
+  simProductPickerSearchQuery: "",
   activePreviewWaybillRecord: null,
   currentTheme: "vivo",
   themeStorageKey: "ODOMS_ACTIVE_THEME_V3",
-  actionDiffBarState: { mode: "NONE", badge: "", message: "" },
+  actionDiffBarState: { mode: "NONE", badge: "", message: "", actorUserId: "", actorUsername: "", moduleKey: "" },
   sandboxUnsyncedBannerState: { visible: false, expanded: false, changeCount: 0, summary: "" },
   cloudUrlDrawerOpen: false,
 
@@ -85,6 +88,8 @@ const AppUI = {
     this.updateSandboxModeUI();
     this.renderSandboxUnsyncedBanner();
     this.updateUndoActionBarUI();
+    this.syncSimChannelOptions();
+    this.syncSimSkuOptions();
     this.bindEvents();
     this.renderPermissionMatrix(
       "new",
@@ -311,14 +316,21 @@ const AppUI = {
 
     if (uploadBox && fileInput) {
       uploadBox.addEventListener("dragover", (e) => {
+        if (uploadBox.classList.contains("is-perm-locked")) return;
         e.preventDefault();
         uploadBox.classList.add("dragover");
       });
       uploadBox.addEventListener("dragleave", (e) => {
+        if (uploadBox.classList.contains("is-perm-locked")) return;
         if (e.relatedTarget && uploadBox.contains(e.relatedTarget)) return;
         uploadBox.classList.remove("dragover");
       });
       uploadBox.addEventListener("drop", (e) => {
+        if (uploadBox.classList.contains("is-perm-locked")) {
+          e.preventDefault();
+          uploadBox.classList.remove("dragover");
+          return;
+        }
         e.preventDefault();
         uploadBox.classList.remove("dragover");
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
@@ -330,6 +342,15 @@ const AppUI = {
           this.handleFilesSelected(e.target.files);
           fileInput.value = "";
         }
+      });
+    }
+
+    const simProdSearchEl = document.getElementById("simProductPickerSearch");
+    if (simProdSearchEl && !simProdSearchEl._simPickerBound) {
+      simProdSearchEl._simPickerBound = true;
+      simProdSearchEl.addEventListener("input", (e) => {
+        this.simProductPickerSearchQuery = e.target.value || "";
+        this.renderSimProductPickerList();
       });
     }
 
@@ -433,12 +454,18 @@ const AppUI = {
 
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("click", (e) => {
-        if (!this.waybillOrderPickerOpen) return;
-        const pickerEl = document.getElementById("waybillOrderPicker");
-        if (pickerEl && e && e.target && typeof pickerEl.contains === "function" && pickerEl.contains(e.target)) {
-          return;
+        if (this.waybillOrderPickerOpen) {
+          const pickerEl = document.getElementById("waybillOrderPicker");
+          if (!pickerEl || !e || !e.target || typeof pickerEl.contains !== "function" || !pickerEl.contains(e.target)) {
+            this.closeWaybillOrderPicker();
+          }
         }
-        this.closeWaybillOrderPicker();
+        if (this.simProductPickerOpen) {
+          const simPickerEl = document.getElementById("simProductPicker");
+          if (!simPickerEl || !e || !e.target || typeof simPickerEl.contains !== "function" || !simPickerEl.contains(e.target)) {
+            this.closeSimProductPicker();
+          }
+        }
       });
     }
 
@@ -473,6 +500,10 @@ const AppUI = {
         }
         if (this.waybillOrderPickerOpen) {
           this.closeWaybillOrderPicker();
+          return;
+        }
+        if (this.simProductPickerOpen) {
+          this.closeSimProductPicker();
           return;
         }
         const qrModal = document.getElementById("qrCameraScannerModal");
@@ -863,12 +894,18 @@ const AppUI = {
   },
 
   showDashboardScreen() {
+    this.resetSessionUndoState();
     const loginEl = document.getElementById("loginScreenWrapper");
     const appEl = document.getElementById("dashboardAppWrapper");
     if (loginEl) loginEl.classList.add("hidden");
     if (appEl) appEl.classList.remove("hidden");
+    if (this.isSandboxLockedForCurrentUser() && window.cloudSync && typeof window.cloudSync.setSandboxMode === "function") {
+      window.cloudSync.setSandboxMode(true, { silent: true });
+    }
     this.updateSidebarUserProfile();
     this.applyRoleBasedAccessControl();
+    this.updateSandboxModeUI();
+    this.updateCloudSyncStatusUI();
     const firstAllowed = ["dashboard", "ingest", "inventory", "qr_api", "shipping", "revenue_analytics", "reports", "settings"]
       .find((t) => this.canViewModule(this.normalizePermModKey(t))) || "settings";
     this.switchSidebarTab(firstAllowed);
@@ -932,6 +969,7 @@ const AppUI = {
 
   async handleLoginSubmit() {
     if (this.isGoogleAuthInFlight) return;
+    this.resetSessionUndoState();
     const uInput = document.getElementById("loginUsername");
     const pInput = document.getElementById("loginPassword");
     const errBanner = document.getElementById("loginErrorBanner");
@@ -1200,6 +1238,9 @@ const AppUI = {
           `[XÁC THỰC PHIÊN] Nhân sự "${res.user.fullName}" (${this.normalizeStaffRoleDisplay(res.user.role)}) đã hoàn tất xác thực thiết bị.`
         );
         this.showDashboardScreen();
+        if (typeof this.renderAccessLogsTable === "function") {
+          this.renderAccessLogsTable();
+        }
         return;
       }
       if (res && (res.status === "TRUST_DECLINED" || res.status === "TRUST_CANCELLED")) {
@@ -1217,6 +1258,7 @@ const AppUI = {
   },
 
   handleLogout() {
+    this.resetSessionUndoState();
     try {
       if (
         typeof window !== "undefined" &&
@@ -1432,8 +1474,17 @@ const AppUI = {
     if (!user) return true;
     if (user.isRoot || user.isHiddenBackup) return true;
     const perms = this.getActivePermissions();
-    if (!perms || !perms.settings) return subKey !== "cloudUrl" && subKey !== "channels";
+    if (!perms || !perms.settings) return subKey !== "cloudUrl" && subKey !== "channels" && subKey !== "sandboxLocked";
     return Boolean(perms.settings[subKey]);
+  },
+
+  isSandboxLockedForCurrentUser() {
+    const user = window.userAuth && window.userAuth.currentUser;
+    if (!user || user.isRoot || user.isHiddenBackup) return false;
+    const perms = this.getActivePermissions();
+    if (perms && perms.settings && perms.settings.sandboxLocked === true) return true;
+    const gm = perms && perms.guestMeta;
+    return Boolean(gm && gm.isGoogleGuest && String(user.role || "").trim() === "Khách tham quan");
   },
 
   guardModuleAction(tabKey, actionLabel = "thực hiện thao tác này") {
@@ -1503,6 +1554,31 @@ const AppUI = {
       this.cloudUrlDrawerOpen = false;
     }
 
+    const canSync = this.canAccessSettingsSub("sync");
+    const pullBtn = document.getElementById("btnManualCloudPull");
+    const pushBtn = document.getElementById("btnManualCloudPush");
+    if (pullBtn) {
+      pullBtn.disabled = !canSync;
+      pullBtn.classList.toggle("is-perm-locked", !canSync);
+      pullBtn.title = canSync
+        ? "Đồng bộ dữ liệu từ Google Sheets"
+        : "Tài khoản của bạn hiện không có quyền kéo dữ liệu từ Google Sheets";
+    }
+    if (pushBtn) {
+      const isSb = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
+      pushBtn.disabled = isSb || !canSync;
+      pushBtn.classList.toggle("is-perm-locked", !canSync);
+    }
+
+    const addStaffBtn = document.getElementById("btnOpenAddUserModal");
+    if (addStaffBtn) {
+      const canActStaff = this.canActModule("staff");
+      addStaffBtn.disabled = !canActStaff;
+      addStaffBtn.classList.toggle("is-perm-locked", !canActStaff);
+    }
+
+    this.updateSandboxModeUI();
+
     if (!this.canViewModule(this.currentMenuTab)) {
       const fallbackTab = ["dashboard", "ingest", "inventory", "qr_api", "shipping", "revenue_analytics", "reports", "settings"]
         .find((t) => this.canViewModule(t)) || "settings";
@@ -1538,6 +1614,8 @@ const AppUI = {
       // Khóa có chọn lọc các nút & ô thao tác thay đổi dữ liệu, giữ nguyên toàn bộ bộ lọc/tìm kiếm/chi tiết
       const mutatingSelectors = [
         "#btnInstantSimOrder",
+        "#btnToggleCustomIngestDrawer",
+        "#btnSimProductPickerTrigger",
         "#btnTriggerExcelUpload",
         "#btnDownloadSampleExcel",
         "#btnIngestBatchApprove",
@@ -1569,7 +1647,8 @@ const AppUI = {
 
       sec.querySelectorAll(mutatingSelectors).forEach((ctrl) => {
         if (ctrl.hasAttribute("data-perm-ignore")) return;
-        ctrl.disabled = isReadOnly;
+        const noChannelLocked = Boolean(ctrl.dataset && ctrl.dataset.noChannelLocked === "true");
+        ctrl.disabled = isReadOnly || noChannelLocked;
         ctrl.classList.toggle("is-perm-locked", isReadOnly);
       });
 
@@ -1580,6 +1659,14 @@ const AppUI = {
       const fileInp = sec.querySelector("#excelFileInput");
       if (fileInp) fileInp.disabled = isReadOnly;
     });
+
+    if (modKey === "ingest") {
+      if (isReadOnly) {
+        this.toggleCustomIngestDrawer(false);
+        this.closeSimProductPicker();
+      }
+      this.syncSimChannelOptions();
+    }
 
     // Khóa chọn trạng thái trong modal bản đồ hành trình nếu không có quyền Thao tác Vận chuyển đơn
     const canActShipping = !hasSession || this.canActModule("shipping");
@@ -1798,7 +1885,13 @@ const AppUI = {
   },
 
   toggleCustomIngestDrawer(forceOpen) {
-    this.customIngestDrawerOpen = typeof forceOpen === "boolean" ? forceOpen : !this.customIngestDrawerOpen;
+    const hasSession = Boolean(window.userAuth && window.userAuth.currentUser);
+    const isReadOnlyIngest = hasSession && !this.canActModule("ingest");
+    const nextOpen =
+      typeof forceOpen === "boolean"
+        ? forceOpen && !isReadOnlyIngest
+        : !isReadOnlyIngest && !this.customIngestDrawerOpen;
+    this.customIngestDrawerOpen = nextOpen;
     const drawer = document.getElementById("customIngestDrawer");
     const btn = document.getElementById("btnToggleCustomIngestDrawer");
     if (drawer) {
@@ -1808,6 +1901,70 @@ const AppUI = {
       btn.setAttribute("aria-expanded", this.customIngestDrawerOpen ? "true" : "false");
       btn.classList.toggle("is-open", this.customIngestDrawerOpen);
     }
+    if (this.customIngestDrawerOpen) {
+      this.syncSimChannelOptions();
+      this.syncSimSkuOptions();
+    } else {
+      this.closeSimProductPicker();
+    }
+  },
+
+  syncSimChannelOptions() {
+    const simChannelEl = document.getElementById("simChannel");
+    const drawerEl = document.getElementById("customIngestDrawer");
+    const sendBtn =
+      drawerEl && typeof drawerEl.querySelector === "function"
+        ? drawerEl.querySelector(".is-ingest-send-btn")
+        : null;
+    const randomBtn =
+      drawerEl && typeof drawerEl.querySelector === "function"
+        ? drawerEl.querySelector("button[onclick*='fillRandomWebhookOrder']")
+        : null;
+
+    const orderedChannels = [
+      { key: "SHOPEE", label: "Shopee" },
+      { key: "TIKTOK", label: "TikTok Shop" },
+      { key: "LAZADA", label: "Lazada" },
+      { key: "FACEBOOK", label: "Facebook" },
+      { key: "POS", label: "Cửa hàng POS" }
+    ];
+    const channelsMap = (window.omsEngine && window.omsEngine.channels) || null;
+    const connectedItems = channelsMap
+      ? orderedChannels.filter((item) => channelsMap[item.key] && channelsMap[item.key].isConnected !== false)
+      : orderedChannels;
+
+    const hasSession = Boolean(window.userAuth && window.userAuth.currentUser);
+    const isReadOnlyIngest = hasSession && !this.canActModule("ingest");
+    const noChannels = connectedItems.length === 0;
+
+    if (simChannelEl) {
+      const prevVal = String(simChannelEl.value || "").trim();
+      if (noChannels) {
+        simChannelEl.innerHTML = '<option value="">Không có kênh nào đang kết nối</option>';
+        simChannelEl.value = "";
+        simChannelEl.disabled = true;
+      } else {
+        simChannelEl.innerHTML = connectedItems
+          .map((item) => `<option value="${item.key}">${item.label}</option>`)
+          .join("");
+        const stillValid = connectedItems.some((item) => item.key === prevVal);
+        simChannelEl.value = stillValid ? prevVal : connectedItems[0].key;
+        simChannelEl.disabled = isReadOnlyIngest;
+      }
+      if (simChannelEl.dataset) {
+        simChannelEl.dataset.noChannelLocked = noChannels ? "true" : "false";
+      }
+    }
+
+    [sendBtn, randomBtn].forEach((btn) => {
+      if (!btn) return;
+      if (btn.dataset) {
+        btn.dataset.noChannelLocked = noChannels ? "true" : "false";
+      }
+      btn.disabled = noChannels || isReadOnlyIngest;
+    });
+
+    return connectedItems;
   },
 
   updateIngestConnectedChannelsHint() {
@@ -1859,12 +2016,20 @@ const AppUI = {
   },
 
   fillRandomWebhookOrder() {
-    const allChannels = ["SHOPEE", "TIKTOK", "LAZADA", "POS", "FACEBOOK"];
+    const allChannels = ["SHOPEE", "TIKTOK", "LAZADA", "FACEBOOK", "POS"];
     const connectedChannels =
       window.omsEngine && window.omsEngine.channels
         ? allChannels.filter((k) => window.omsEngine.channels[k] && window.omsEngine.channels[k].isConnected !== false)
         : allChannels;
-    const channels = connectedChannels.length > 0 ? connectedChannels : allChannels;
+    if (connectedChannels.length === 0) {
+      this.syncSimChannelOptions();
+      this.showExcelUploadFeedback(
+        "Tất cả các kênh bán đang tạm ngưng kết nối. Vui lòng bật lại ít nhất 1 kênh trước khi điền đơn giả lập.",
+        "is-warning"
+      );
+      return;
+    }
+    const channels = connectedChannels;
     const invList =
       window.omsEngine && Array.isArray(window.omsEngine.inventory) && window.omsEngine.inventory.length > 0
         ? window.omsEngine.inventory
@@ -1910,6 +2075,7 @@ const AppUI = {
         ? "Mua trực tiếp tại Cửa hàng ODOMS (Quầy POS)"
         : sampleAddresses[Math.floor(Math.random() * sampleAddresses.length)];
 
+    this.syncSimChannelOptions();
     const chEl = document.getElementById("simChannel");
     const skuEl = document.getElementById("simSku");
     const qtyEl = document.getElementById("simQty");
@@ -1918,6 +2084,10 @@ const AppUI = {
 
     if (chEl) chEl.value = randChannel;
     if (skuEl) skuEl.value = randSku;
+    this.syncSimProductPickerTrigger(randSku);
+    if (this.simProductPickerOpen) {
+      this.renderSimProductPickerList();
+    }
     if (qtyEl) qtyEl.value = randQty;
     if (custEl) custEl.value = randCustomer;
     if (addrEl) addrEl.value = randAddress;
@@ -1925,16 +2095,28 @@ const AppUI = {
 
   simulateWebhookOrder() {
     if (!this.guardModuleAction("ingest", "mô phỏng tiếp nhận đơn hàng mới")) return;
-    const channel = document.getElementById("simChannel").value;
+    const chEl = document.getElementById("simChannel");
+    const channel = chEl ? String(chEl.value || "").trim() : "";
+    if (!channel) {
+      this.syncSimChannelOptions();
+      this.showExcelUploadFeedback(
+        "Tất cả các kênh bán đang tạm ngưng kết nối. Vui lòng bật lại ít nhất 1 kênh trước khi gửi đơn giả lập.",
+        "is-warning"
+      );
+      return;
+    }
     const chCfg = window.omsEngine.channels && window.omsEngine.channels[channel];
     if (chCfg && chCfg.isConnected === false) {
-      const chName = chCfg.shortName || channel;
+      const chName = channel === "POS" ? "Cửa hàng POS" : chCfg.shortName || channel;
       window.omsEngine.addLog(
         "warn",
-        `[TẠM NGƯNG SÀN] Không thể tiếp nhận đơn mới từ [${chName}] vì sàn đang ở trạng thái "Hủy kết nối". Vui lòng bật lại "Đang kết nối" trước khi nhận đơn.`
+        `[TẠM NGƯNG SÀN] Không thể tiếp nhận đơn mới từ [${chName}] vì kênh đang tạm ngưng kết nối. Vui lòng bật lại kết nối trước khi nhận đơn.`
       );
       this.renderAll();
-      alert(`Kênh ${chName} hiện đang ở trạng thái "Hủy kết nối" (tạm ngưng bán).\nVui lòng nhấn nút bật lại "Đang kết nối" tại thẻ ${chName} nếu muốn tiếp nhận đơn mới.`);
+      this.showExcelUploadFeedback(
+        `Kênh ${chName} hiện đang tạm ngưng kết nối. Vui lòng gạt bật lại công tắc tại thẻ ${chName} trước khi tiếp nhận đơn mới.`,
+        "is-warning"
+      );
       return;
     }
 
@@ -2048,6 +2230,7 @@ const AppUI = {
       actionType: "RESTOCK",
       actionLabel: "Nhập kho bổ sung",
       targetCode: sku,
+      moduleKey: "inventory",
       beforeSummary: `Tồn thực tế ${beforePhys} · Tồn khả dụng ${beforeAvail} (${beforeBatches} lô)`,
       afterSummary: `Tồn thực tế ${afterPhys} · Tồn khả dụng ${afterAvail} (${afterBatches} lô, +${numQty})`,
       beforeSnapshot
@@ -2200,39 +2383,227 @@ const AppUI = {
     }
   },
 
-  syncSimSkuOptions() {
-    const simSkuEl = document.getElementById("simSku");
-    if (!simSkuEl) return;
-    const list =
+  normalizeSearchTextVi(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  },
+
+  getSimProductCatalog() {
+    const rawInv =
       window.omsEngine && Array.isArray(window.omsEngine.inventory) && window.omsEngine.inventory.length > 0
         ? window.omsEngine.inventory
         : window.INITIAL_INVENTORY || [];
-    if (list.length === 0) return;
+    if (typeof this.getEffectiveInventoryAtNow === "function" && window.omsEngine && window.omsEngine.inventory === rawInv) {
+      return this.getEffectiveInventoryAtNow(rawInv);
+    }
+    return rawInv;
+  },
 
-    const prevVal = simSkuEl.value;
-    const groups = new Map();
-    list.forEach((item) => {
-      const cat = String(item.category || "Khác").trim();
-      if (!groups.has(cat)) groups.set(cat, []);
-      groups.get(cat).push(item);
+  syncSimProductPickerTrigger(skuOverride) {
+    const simSkuEl = document.getElementById("simSku");
+    const mainEl = document.getElementById("simProductPickerTriggerMain");
+    const stockEl = document.getElementById("simProductPickerTriggerStock");
+    const list = this.getSimProductCatalog();
+    const targetSku = String(skuOverride || (simSkuEl ? simSkuEl.value : "") || "").trim();
+    const found = list.find((it) => it && it.sku === targetSku) || list[0] || null;
+
+    if (simSkuEl && found && simSkuEl.value !== found.sku) {
+      simSkuEl.value = found.sku;
+    }
+    if (mainEl) {
+      if (found) {
+        mainEl.innerText = `${found.sku} — ${found.name}`;
+        mainEl.classList.remove("is-placeholder");
+      } else {
+        mainEl.innerText = "Chưa có sản phẩm trong kho";
+        mainEl.classList.add("is-placeholder");
+      }
+    }
+    if (stockEl) {
+      if (found) {
+        const avail =
+          typeof this.getSkuAvailableStock === "function"
+            ? this.getSkuAvailableStock(found)
+            : Number(found.availableStock ?? found.physicalStock ?? 0);
+        stockEl.innerText = `Tồn: ${avail} SP`;
+        stockEl.classList.toggle("is-zero", avail <= 0);
+      } else {
+        stockEl.innerText = "Tồn: 0 SP";
+        stockEl.classList.add("is-zero");
+      }
+    }
+  },
+
+  toggleSimProductPicker(forceOpen) {
+    const trigEl = document.getElementById("btnSimProductPickerTrigger");
+    const dropEl = document.getElementById("simProductPickerDropdown");
+    if (trigEl && trigEl.disabled && forceOpen !== false) return;
+    const next = typeof forceOpen === "boolean" ? forceOpen : !this.simProductPickerOpen;
+    this.simProductPickerOpen = next;
+    if (dropEl) dropEl.classList.toggle("hidden", !next);
+    if (trigEl) {
+      trigEl.classList.toggle("is-open", next);
+      trigEl.setAttribute("aria-expanded", next ? "true" : "false");
+    }
+    if (next) {
+      this.renderSimProductPickerList();
+      const searchEl = document.getElementById("simProductPickerSearch");
+      if (searchEl && typeof searchEl.focus === "function") {
+        searchEl.focus();
+      }
+    }
+  },
+
+  closeSimProductPicker() {
+    this.toggleSimProductPicker(false);
+  },
+
+  setSimProductPickerCategory(catKey) {
+    this.simProductPickerCategory = String(catKey || "ALL").trim() || "ALL";
+    this.renderSimProductPickerList();
+  },
+
+  selectSimProduct(sku) {
+    const cleanSku = String(sku || "").trim();
+    if (!cleanSku) return;
+    const simSkuEl = document.getElementById("simSku");
+    if (simSkuEl) simSkuEl.value = cleanSku;
+    this.syncSimProductPickerTrigger(cleanSku);
+    this.closeSimProductPicker();
+  },
+
+  renderSimProductPickerList() {
+    const catsEl = document.getElementById("simProductPickerCats");
+    const listEl = document.getElementById("simProductPickerList");
+    const simSkuEl = document.getElementById("simSku");
+    const catalog = this.getSimProductCatalog();
+    const selectedSku = String(simSkuEl ? simSkuEl.value : "").trim();
+
+    // Dải danh mục động từ tồn kho hiện hành
+    const catSet = new Set();
+    catalog.forEach((it) => {
+      const cat = String((it && it.category) || "Khác").trim();
+      if (cat) catSet.add(cat);
     });
+    const categories = Array.from(catSet);
+    if (this.simProductPickerCategory !== "ALL" && !catSet.has(this.simProductPickerCategory)) {
+      this.simProductPickerCategory = "ALL";
+    }
 
-    const htmlParts = [];
-    groups.forEach((items, cat) => {
-      const opts = items
-        .map(
-          (it) =>
-            `<option value="${this.escapeLogHtml(it.sku)}">${this.escapeLogHtml(it.sku)} — ${this.escapeLogHtml(it.name)}</option>`
-        )
-        .join("");
-      htmlParts.push(`<optgroup label="${this.escapeLogHtml(cat)} (${items.length} mã)">${opts}</optgroup>`);
-    });
+    if (catsEl) {
+      const activeCat = this.simProductPickerCategory || "ALL";
+      const chipHtml = [
+        `<button type="button" role="tab" class="sim-picker-cat-chip${activeCat === "ALL" ? " active" : ""}" aria-selected="${activeCat === "ALL" ? "true" : "false"}" onclick="AppUI.setSimProductPickerCategory('ALL')">Tất cả</button>`,
+        ...categories.map((cat) => {
+          const isAct = activeCat === cat;
+          const safeCat = this.escapeLogHtml(cat);
+          const safeCatJs = cat.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+          return `<button type="button" role="tab" class="sim-picker-cat-chip${isAct ? " active" : ""}" aria-selected="${isAct ? "true" : "false"}" onclick="AppUI.setSimProductPickerCategory('${safeCatJs}')">${safeCat}</button>`;
+        })
+      ];
+      catsEl.innerHTML = chipHtml.join("");
+    }
 
-    simSkuEl.innerHTML = htmlParts.join("");
-    if (prevVal && list.some((it) => it.sku === prevVal)) {
-      simSkuEl.value = prevVal;
-    } else if (list[0]) {
-      simSkuEl.value = list[0].sku;
+    if (!listEl) return;
+
+    const qNorm = this.normalizeSearchTextVi(this.simProductPickerSearchQuery || "");
+    const qTokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
+    const activeCat = this.simProductPickerCategory || "ALL";
+
+    const matched = [];
+    for (let i = 0; i < catalog.length; i++) {
+      const it = catalog[i];
+      if (!it) continue;
+      const cat = String(it.category || "Khác").trim();
+      if (activeCat !== "ALL" && cat !== activeCat) continue;
+      if (qTokens.length > 0) {
+        const hay = this.normalizeSearchTextVi(`${it.sku || ""} ${it.name || ""}`);
+        let allOk = true;
+        for (let t = 0; t < qTokens.length; t++) {
+          if (!hay.includes(qTokens[t])) {
+            allOk = false;
+            break;
+          }
+        }
+        if (!allOk) continue;
+      }
+      matched.push(it);
+    }
+
+    if (matched.length === 0) {
+      listEl.innerHTML =
+        '<div class="wb-picker-empty">Không tìm thấy sản phẩm phù hợp với từ khóa hoặc danh mục đã chọn.</div>';
+      return;
+    }
+
+    const MAX_RENDER = 50;
+    const visibleItems = matched.slice(0, MAX_RENDER);
+    const fmtPrice = (val) => `${Math.max(0, Math.round(Number(val) || 0)).toLocaleString("vi-VN")} VND`;
+
+    const rowsHtml = visibleItems
+      .map((it) => {
+        const sku = String(it.sku || "").trim();
+        const name = String(it.name || "").trim();
+        const avail =
+          typeof this.getSkuAvailableStock === "function"
+            ? this.getSkuAvailableStock(it)
+            : Number(it.availableStock ?? it.physicalStock ?? 0);
+        const isSelected = sku === selectedSku;
+        const safeSku = this.escapeLogHtml(sku);
+        const safeName = this.escapeLogHtml(name);
+        const safeSkuJs = sku.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        return `
+          <button
+            type="button"
+            role="option"
+            class="wb-picker-item sim-picker-item${isSelected ? " is-selected" : ""}"
+            data-sku="${safeSku}"
+            aria-selected="${isSelected ? "true" : "false"}"
+            onclick="AppUI.selectSimProduct('${safeSkuJs}')"
+          >
+            <span class="wb-picker-row-1">
+              <span class="wb-picker-item-left"><span class="wb-picker-item-code">${safeSku}</span></span>
+              <span class="sim-picker-item-stock${avail <= 0 ? " is-zero" : ""}">Tồn: ${avail} SP</span>
+            </span>
+            <span class="wb-picker-row-2">
+              <span class="wb-picker-item-sub">${safeName}</span>
+              <span class="sim-picker-item-price">${fmtPrice(it.price)}</span>
+            </span>
+          </button>
+        `;
+      })
+      .join("");
+
+    const footerNote =
+      matched.length > MAX_RENDER
+        ? `<div class="sim-picker-more-note">Hiển thị ${MAX_RENDER} / ${matched.length} sản phẩm khớp — nhập thêm từ khóa để thu hẹp</div>`
+        : "";
+
+    listEl.innerHTML = rowsHtml + footerNote;
+  },
+
+  syncSimSkuOptions() {
+    const simSkuEl = document.getElementById("simSku");
+    const list = this.getSimProductCatalog();
+    if (list.length === 0) {
+      this.syncSimProductPickerTrigger("");
+      return;
+    }
+
+    const prevVal = simSkuEl ? String(simSkuEl.value || "").trim() : "";
+    const resolvedSku = prevVal && list.some((it) => it && it.sku === prevVal) ? prevVal : list[0].sku;
+
+    if (simSkuEl) {
+      simSkuEl.value = resolvedSku;
+    }
+    this.syncSimProductPickerTrigger(resolvedSku);
+    if (this.simProductPickerOpen) {
+      this.renderSimProductPickerList();
     }
   },
 
@@ -2626,6 +2997,7 @@ const AppUI = {
       actionType: "ADD_PRODUCT",
       actionLabel: "Thêm sản phẩm mới",
       targetCode: res.item.sku,
+      moduleKey: "inventory",
       beforeSummary: `${beforeSkuCount} mặt hàng · ${beforeCatCount} danh mục`,
       afterSummary: `${afterSkuCount} mặt hàng · ${afterCatCount} danh mục (+${res.item.sku})`,
       beforeSnapshot
@@ -2927,6 +3299,7 @@ const AppUI = {
     const sCfg = (normalized && normalized.settings) || {};
     const cloudChk = isRootTarget || sCfg.cloudUrl ? "checked" : "";
     const chChk = isRootTarget || sCfg.channels ? "checked" : "";
+    const skipOtpChk = !isRootTarget && Boolean(normalized && normalized.auth && normalized.auth.skipOtpVerify) ? "checked" : "";
 
     container.innerHTML = `
       <table class="perm-matrix-table">
@@ -2948,6 +3321,10 @@ const AppUI = {
           <input type="checkbox" id="${prefix}PermSettingsChannels" ${chChk} ${disAttr} />
           <span>Bật / tạm ngưng kết nối kênh bán hàng</span>
         </label>
+        <label class="perm-settings-item">
+          <input type="checkbox" id="${prefix}PermAuthSkipOtp" ${skipOtpChk} ${disAttr} />
+          <span>Miễn mã xác thực 6 số khi đăng nhập</span>
+        </label>
       </div>
     `;
   },
@@ -2965,7 +3342,7 @@ const AppUI = {
     }
   },
 
-  readPermissionMatrix(prefix) {
+  readPermissionMatrix(prefix, isRootTarget = false) {
     const box = document.getElementById(prefix === "edit" ? "editUserPermMatrixBox" : "newUserPermMatrixBox");
     const out = typeof window.getEmptyCustomPermissions === "function" ? window.getEmptyCustomPermissions() : { settings: {} };
     if (!box) return out;
@@ -2976,19 +3353,53 @@ const AppUI = {
       out[m][t] = Boolean(inp.checked);
     });
     Object.keys(out).forEach((k) => {
-      if (k !== "settings" && out[k] && out[k].act) out[k].view = true;
+      if (k !== "settings" && k !== "auth" && k !== "guestMeta" && out[k] && out[k].act) out[k].view = true;
     });
     const cloudEl = document.getElementById(`${prefix}PermSettingsCloudUrl`);
     const chEl = document.getElementById(`${prefix}PermSettingsChannels`);
+    const skipOtpEl = document.getElementById(`${prefix}PermAuthSkipOtp`);
     out.settings = {
       view: true,
       theme: true,
       sandbox: true,
+      sandboxLocked: false,
       sync: true,
       cloudUrl: Boolean(cloudEl && cloudEl.checked),
       channels: Boolean(chEl && chEl.checked)
     };
+    out.auth = {
+      skipOtpVerify: isRootTarget ? false : Boolean(skipOtpEl && skipOtpEl.checked)
+    };
     return out;
+  },
+
+  openAddUserModal() {
+    if (!this.guardModuleAction("staff", "tạo tài khoản nhân sự")) return;
+    const modal = document.getElementById("addUserModal");
+    if (!modal) return;
+    const form = document.getElementById("addNewUserForm");
+    if (form) form.reset();
+    const customWrap = document.getElementById("customRoleWrap");
+    if (customWrap) customWrap.classList.add("hidden");
+    const msgBox = document.getElementById("userFormFeedback");
+    if (msgBox) {
+      msgBox.classList.add("hidden");
+      msgBox.classList.remove("is-success", "is-error", "is-warning");
+      msgBox.innerText = "";
+    }
+    const roleEl = document.getElementById("newUserRole");
+    const defaultRole = (roleEl && roleEl.value) || "Chuyên viên Điều phối";
+    if (typeof window.getDefaultPermissionsForRole === "function") {
+      this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole(defaultRole, false), false);
+    }
+    modal.classList.add("open");
+    const nameEl = document.getElementById("newUserFullName");
+    if (nameEl && typeof nameEl.focus === "function") nameEl.focus();
+  },
+
+  closeAddUserModal() {
+    const modal = document.getElementById("addUserModal");
+    if (modal) modal.classList.remove("open");
   },
 
   handleRoleSelectChange(val) {
@@ -3040,8 +3451,9 @@ const AppUI = {
       role = customRole;
     }
 
-    const permissions = this.readPermissionMatrix("new");
-    const submitBtn = document.querySelector("#addNewUserForm .staff-submit-btn");
+    const permissions = this.readPermissionMatrix("new", false);
+    const submitBtn =
+      document.getElementById("btnSubmitAddUser") || document.querySelector("#addNewUserForm .staff-submit-btn");
     if (submitBtn) submitBtn.disabled = true;
     try {
       const res = await window.userAuth.createStaffRemote({
@@ -3071,8 +3483,12 @@ const AppUI = {
           this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole("Chuyên viên Điều phối", false), false);
         }
         window.omsEngine.addLog("success", `[NHÂN SỰ ODOMS] ${res.message}`);
+        this.closeAddUserModal();
         this.renderStaffManagement();
         this.renderAccessLogsTable();
+        if (typeof alert === "function") {
+          alert(res.message);
+        }
       }
     } finally {
       if (submitBtn) submitBtn.disabled = false;
@@ -3346,11 +3762,26 @@ const AppUI = {
 
     const u = (window.userAuth.users || []).find((item) => item.id === targetUserId);
     const isRootTarget = Boolean(u && (u.isRoot || u.isHiddenBackup));
-    const permissions = isRootTarget ? u.permissions : this.readPermissionMatrix("edit");
+    const permissions = isRootTarget ? u.permissions : this.readPermissionMatrix("edit", isRootTarget);
+    const normalizedFinalRole = this.normalizeStaffRoleDisplay(finalRole);
+    if (!isRootTarget && u && u.permissions && u.permissions.guestMeta) {
+      permissions.guestMeta = Object.assign({}, u.permissions.guestMeta, {
+        reviewStatus: "APPROVED",
+        reviewedAt: window.userAuth && typeof window.userAuth.formatNow === "function" ? window.userAuth.formatNow() : ""
+      });
+      if (normalizedFinalRole !== "Khách tham quan" && permissions.settings) {
+        permissions.settings.sandboxLocked = false;
+      } else if (permissions.settings && u.permissions.settings) {
+        permissions.settings.sandboxLocked = Boolean(u.permissions.settings.sandboxLocked);
+        if (u.permissions.settings.sandboxLocked) {
+          permissions.settings.sync = false;
+        }
+      }
+    }
 
     const payload = {
       fullName,
-      role: this.normalizeStaffRoleDisplay(finalRole),
+      role: normalizedFinalRole,
       department: this.normalizeStaffDeptDisplay(department || "Phòng Vận hành Đa kênh"),
       shift,
       permissions
@@ -5756,6 +6187,7 @@ const AppUI = {
 
   renderChannelStrip() {
     this.updateIngestConnectedChannelsHint();
+    this.syncSimChannelOptions();
     const container = document.getElementById("channelStripContainer");
     const miniStrip = document.getElementById("ingestChannelMiniStrip");
     if (!container && !miniStrip) return;
@@ -5781,24 +6213,30 @@ const AppUI = {
           const toggleTitle = !canManageChannels
             ? "Chỉ Quản trị hệ thống hoặc Chuyên viên Điều phối mới được bật/tạm ngưng kênh"
             : isConnected
-              ? `Đang kết nối ${displayName} (${chOrders} đơn) — nhấn để tạm ngưng kết nối`
-              : `Đang tạm ngưng ${displayName} — nhấn để bật lại kết nối`;
+              ? `Đang kết nối ${displayName} — nhấn để tạm ngưng`
+              : `Đang tạm ngưng ${displayName} — nhấn để bật kết nối`;
           return `
-          <button
-            type="button"
-            class="ingest-channel-mini-item channel-card${isConnected ? "" : " is-paused"}${lockCls}"
+          <div
+            class="ingest-channel-mini-item channel-card ch-accent-${chKey}${isConnected ? "" : " is-paused"}"
             id="ingest-mini-ch-${chKey}"
-            aria-pressed="${isConnected ? "true" : "false"}"
-            title="${toggleTitle}"
-            onclick="AppUI.setChannelConnection('${chKey}', ${!isConnected})"
-            ${lockAttr}
+            data-channel="${chKey}"
           >
-            <span class="ingest-mini-head">
+            <div class="ingest-mini-head">
               <span class="ingest-mini-name">${displayName}</span>
-              <span class="ingest-mini-dot ${isConnected ? "is-connected" : "is-paused"}" aria-hidden="true"></span>
-            </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="${isConnected ? "true" : "false"}"
+                class="ingest-channel-switch${lockCls}"
+                data-perm-ignore="true"
+                title="${toggleTitle}"
+                aria-label="${toggleTitle}"
+                onclick="AppUI.setChannelConnection('${chKey}', ${!isConnected})"
+                ${lockAttr}
+              ></button>
+            </div>
             <span class="ingest-mini-meta">${isConnected ? `${chOrders} đơn` : "Tạm ngưng"}</span>
-          </button>
+          </div>
         `;
         })
         .join("");
@@ -6206,6 +6644,7 @@ const AppUI = {
       actionType: "BATCH_APPROVE_ORDERS",
       actionLabel: "Duyệt đơn hàng loạt",
       targetCode: `${count} đơn`,
+      moduleKey: "ingest",
       beforeSummary: `${count} đơn chờ xác nhận · Tổng tồn khả dụng: ${beforeTotalAvail}`,
       afterSummary: `Đã xác nhận ${count} đơn · Tổng tồn khả dụng: ${afterTotalAvail}`,
       beforeSnapshot
@@ -6516,6 +6955,7 @@ const AppUI = {
       actionType: isChecked ? "APPROVE_ORDER" : "UNCONFIRM_ORDER",
       actionLabel: isChecked ? "Duyệt đơn hàng" : "Chuyển chờ xác nhận",
       targetCode: orderId,
+      moduleKey: "ingest",
       beforeSummary: `Trạng thái: ${beforeStatusText} · Tồn khả dụng ${ordBefore.sku}: ${beforeAvail}`,
       afterSummary: `Trạng thái: ${afterStatusText} · Tồn khả dụng ${ordBefore.sku}: ${afterAvail}`,
       beforeSnapshot
@@ -8920,6 +9360,7 @@ const AppUI = {
             actionType: existedShipmentBefore ? "UPDATE_WAYBILL" : "CREATE_WAYBILL",
             actionLabel: existedShipmentBefore ? "Cập nhật vận đơn" : "Tạo vận đơn mới",
             targetCode: data.trackingCode,
+            moduleKey: "qr_api",
             beforeSummary: beforeDesc,
             afterSummary: afterDesc,
             beforeSnapshot
@@ -10147,7 +10588,72 @@ const AppUI = {
     }
   },
 
+  renderPendingGuestsAlert() {
+    const boxEl = document.getElementById("pendingGuestsAlertBox");
+    const listEl = document.getElementById("pendingGuestsAlertList");
+    if (!boxEl || !listEl) return;
+
+    const canManageStaff = this.canActModule("staff");
+    const pendingGuests = canManageStaff
+      ? (window.userAuth.users || []).filter((u) => {
+          if (!u || u.isHiddenBackup) return false;
+          const gm = u.permissions && u.permissions.guestMeta;
+          return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
+        })
+      : [];
+
+    if (pendingGuests.length === 0) {
+      boxEl.classList.add("hidden");
+      listEl.innerHTML = "";
+      return;
+    }
+
+    boxEl.classList.remove("hidden");
+    listEl.innerHTML = pendingGuests
+      .map((u) => {
+        const gm = (u.permissions && u.permissions.guestMeta) || {};
+        const safeId = this.escapeLogHtml(u.id || "");
+        const safeName = this.escapeLogHtml(u.fullName || "Khách tham quan");
+        const maskedCh = u.verifyChannelMasked ? this.escapeLogHtml(u.verifyChannelMasked) : "Chưa xác định";
+        const accessTime = this.escapeLogHtml(gm.firstLoginAt || u.createdAt || "--");
+        return `
+          <div class="staff-pending-guest-row" data-guest-id="${safeId}">
+            <div class="staff-pending-guest-info">
+              <div class="staff-pending-guest-name">${safeName}</div>
+              <div class="staff-pending-guest-meta">Hộp thư Google: ${maskedCh} · Truy cập lần đầu: ${accessTime}</div>
+            </div>
+            <div class="staff-pending-guest-actions">
+              <button type="button" class="btn btn-primary odoms-btn-30" onclick="AppUI.handleGrantStaffFromGuest('${safeId}')">
+                Cấp quyền nhân viên
+              </button>
+              <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.handleApproveGuest('${safeId}')">
+                Duyệt khách
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  },
+
+  handleGrantStaffFromGuest(userId) {
+    if (!this.guardModuleAction("staff", "cấp quyền nhân viên cho khách tham quan")) return;
+    this.openEditUserModal(userId);
+  },
+
+  async handleApproveGuest(userId) {
+    if (!this.guardModuleAction("staff", "duyệt tài khoản khách tham quan")) return;
+    if (!window.userAuth || typeof window.userAuth.approveGuestRemote !== "function") return;
+    const res = await window.userAuth.approveGuestRemote(userId);
+    alert(res.message);
+    if (res.success) {
+      this.renderStaffManagement();
+      this.renderAccessLogsTable();
+    }
+  },
+
   renderStaffManagement() {
+    this.renderPendingGuestsAlert();
     const tbody = document.getElementById("staffUsersTableBody");
     if (!tbody) return;
 
@@ -10190,6 +10696,9 @@ const AppUI = {
         const safeUserId = this.escapeLogHtml(u.id || "");
         const devCount = Number(u.trustedDeviceCount || 0);
         const maskedCh = u.verifyChannelMasked ? this.escapeLogHtml(u.verifyChannelMasked) : "Chưa cài kênh nhận mã";
+        const gm = u.permissions && u.permissions.guestMeta;
+        const isPendingGuest = Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
+        const isOtpExempt = Boolean(!isRoot && u.permissions && u.permissions.auth && u.permissions.auth.skipOtpVerify);
 
         return `
         <tr>
@@ -10201,6 +10710,8 @@ const AppUI = {
                 <div class="staff-full-name-row">
                   <span class="staff-full-name">${this.escapeLogHtml(u.fullName || "")}</span>
                   ${isCurrent ? '<span class="odoms-flat-badge is-info staff-current-badge">Đang đăng nhập</span>' : ""}
+                  ${isPendingGuest ? '<span class="staff-badge-guest-pending">Chờ duyệt</span>' : ""}
+                  ${isOtpExempt ? '<span class="staff-badge-otp-exempt">Miễn mã 6 số</span>' : ""}
                 </div>
                 <div class="staff-dept-name">${this.escapeLogHtml(this.normalizeStaffDeptDisplay(u.department))}</div>
               </div>
@@ -14723,6 +15234,7 @@ const AppUI = {
       actionType: "UPDATE_SHIPMENT_STATUS",
       actionLabel: "Chuyển trạng thái vận đơn",
       targetCode: trackingCode,
+      moduleKey: "shipping",
       beforeSummary: `Trạng thái: ${beforeLabel}`,
       afterSummary: `Trạng thái: ${afterLabel}`,
       beforeSnapshot
@@ -14822,16 +15334,25 @@ const AppUI = {
   },
 
   updateSandboxModeUI() {
+    if (typeof document === "undefined") return;
     const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
+    const sandboxLocked = this.isSandboxLockedForCurrentUser();
+    const canSync = this.canAccessSettingsSub("sync");
     const offBtn = document.getElementById("btnSandboxModeOff");
     const onBtn = document.getElementById("btnSandboxModeOn");
     const pillEl = document.getElementById("topbarSandboxPill");
     const livePillEl = document.getElementById("topbarLivePill");
+    const pullBtn = document.getElementById("btnManualCloudPull");
     const pushBtn = document.getElementById("btnManualCloudPush");
 
     if (offBtn) {
       offBtn.classList.toggle("active", !isSandbox);
       offBtn.setAttribute("aria-pressed", !isSandbox ? "true" : "false");
+      offBtn.disabled = sandboxLocked;
+      offBtn.classList.toggle("settings-locked-control", sandboxLocked);
+      offBtn.title = sandboxLocked
+        ? "Tài khoản Khách tham quan chỉ được phép hoạt động ở Chế độ thử nghiệm"
+        : "";
     }
     if (onBtn) {
       onBtn.classList.toggle("active", isSandbox);
@@ -14844,11 +15365,21 @@ const AppUI = {
       const showLive = !isSandbox && this.currentMenuTab === "dashboard";
       livePillEl.classList.toggle("hidden", !showLive);
     }
+    if (pullBtn) {
+      pullBtn.disabled = !canSync;
+      pullBtn.classList.toggle("is-perm-locked", !canSync);
+      pullBtn.title = !canSync
+        ? "Tài khoản hiện không có quyền kéo dữ liệu từ Google Sheets"
+        : "Đồng bộ dữ liệu từ Google Sheets";
+    }
     if (pushBtn) {
-      pushBtn.disabled = isSandbox;
-      pushBtn.title = isSandbox
-        ? "Đang bật Chế độ thử nghiệm — tạm khóa đồng bộ dữ liệu lên Google Sheets"
-        : "Đồng bộ dữ liệu lên Google Sheets";
+      pushBtn.disabled = isSandbox || !canSync;
+      pushBtn.classList.toggle("is-perm-locked", !canSync);
+      pushBtn.title = !canSync
+        ? "Tài khoản hiện không có quyền đồng bộ dữ liệu lên Google Sheets"
+        : isSandbox
+          ? "Đang bật Chế độ thử nghiệm — tạm khóa đồng bộ dữ liệu lên Google Sheets"
+          : "Đồng bộ dữ liệu lên Google Sheets";
     }
   },
 
@@ -14946,6 +15477,22 @@ const AppUI = {
   handleToggleSandboxMode(enabled) {
     if (!window.cloudSync || typeof window.cloudSync.setSandboxMode !== "function") return null;
     const nextState = Boolean(enabled);
+    if (!nextState && this.isSandboxLockedForCurrentUser()) {
+      window.cloudSync.setSandboxMode(true, { silent: true });
+      this.updateSandboxModeUI();
+      this.updateCloudSyncStatusUI();
+      if (typeof alert === "function") {
+        alert("Tài khoản Khách tham quan chỉ được phép hoạt động ở Chế độ thử nghiệm và không thể tắt chế độ này.");
+      }
+      return {
+        isSandboxMode: true,
+        locked: true,
+        pendingCount: 0,
+        hasNetDiffFromSheet: false,
+        shouldWarn: false,
+        summaryText: ""
+      };
+    }
     if (Boolean(window.cloudSync.isSandboxMode) === nextState) {
       this.updateSandboxModeUI();
       this.updateCloudSyncStatusUI();
@@ -14985,12 +15532,48 @@ const AppUI = {
     return result;
   },
 
+  resetSessionUndoState() {
+    if (window.omsEngine && typeof window.omsEngine.clearReversibleAction === "function") {
+      window.omsEngine.clearReversibleAction();
+    } else if (window.omsEngine) {
+      window.omsEngine.lastActionUndoRecord = null;
+      window.omsEngine.actionHistoryDiffs = [];
+    }
+    this.actionDiffBarState = {
+      mode: "NONE",
+      badge: "",
+      message: "",
+      actorUserId: "",
+      actorUsername: "",
+      moduleKey: ""
+    };
+    this.updateUndoActionBarUI();
+  },
+
+  isUndoActorMatchingCurrentUser(meta) {
+    const curUser = window.userAuth && window.userAuth.currentUser;
+    if (!curUser) return true;
+    if (!meta) return false;
+    const curId = String(curUser.id || "").trim();
+    const curUsername = String(curUser.username || "").trim().toLowerCase();
+    const recId = String(meta.actorUserId || "").trim();
+    const recUsername = String(meta.actorUsername || "").trim().toLowerCase();
+    if (!recId && !recUsername) return false;
+    if (curId && recId && curId === recId) return true;
+    if (curUsername && recUsername && curUsername === recUsername) return true;
+    return false;
+  },
+
   onActionDiffRecorded(record) {
     if (!record) return;
+    const targetModKey = this.normalizePermModKey(record.moduleKey || this.currentMenuTab);
     this.actionDiffBarState = {
       mode: "REVERSIBLE",
       badge: `Đối chiếu · ${record.actionLabel}`,
-      message: `${record.targetCode ? record.targetCode + ": " : ""}${record.beforeSummary} → ${record.afterSummary}`
+      message: `${record.targetCode ? record.targetCode + ": " : ""}${record.beforeSummary} → ${record.afterSummary}`,
+      actorUserId: record.actorUserId || "",
+      actorUsername: record.actorUsername || "",
+      moduleKey: targetModKey
     };
     this.updateUndoActionBarUI();
   },
@@ -15003,27 +15586,53 @@ const AppUI = {
     const closeBtn = document.getElementById("btnCloseActionDiffBar");
     if (!barEl) return;
 
-    const hasUndo = Boolean(window.omsEngine && window.omsEngine.lastActionUndoRecord);
-    const state = this.actionDiffBarState || { mode: "NONE", badge: "", message: "" };
+    const rec = (window.omsEngine && window.omsEngine.lastActionUndoRecord) || null;
+    const hasUndo = Boolean(rec);
+    const state = this.actionDiffBarState || {
+      mode: "NONE",
+      badge: "",
+      message: "",
+      actorUserId: "",
+      actorUsername: "",
+      moduleKey: ""
+    };
 
     let effectiveMode = state.mode;
     if (effectiveMode === "REVERSIBLE" && !hasUndo) {
       effectiveMode = "NONE";
     }
     if (effectiveMode === "NONE" && hasUndo) {
-      const rec = window.omsEngine.lastActionUndoRecord;
       this.actionDiffBarState = {
         mode: "REVERSIBLE",
         badge: `Đối chiếu · ${rec.actionLabel}`,
-        message: `${rec.targetCode ? rec.targetCode + ": " : ""}${rec.beforeSummary} → ${rec.afterSummary}`
+        message: `${rec.targetCode ? rec.targetCode + ": " : ""}${rec.beforeSummary} → ${rec.afterSummary}`,
+        actorUserId: rec.actorUserId || "",
+        actorUsername: rec.actorUsername || "",
+        moduleKey: this.normalizePermModKey(rec.moduleKey || this.currentMenuTab)
       };
       effectiveMode = "REVERSIBLE";
     }
 
-    const shouldShow = effectiveMode !== "NONE";
+    let shouldShow = effectiveMode !== "NONE";
+    if (shouldShow) {
+      const meta = effectiveMode === "REVERSIBLE" && rec ? rec : this.actionDiffBarState;
+      const targetModKey = this.normalizePermModKey((meta && meta.moduleKey) || "");
+      const activeModKey = this.normalizePermModKey(this.currentMenuTab);
+      const hasSession = Boolean(window.userAuth && window.userAuth.currentUser);
+
+      // Chỉ hiển thị khi thỏa ĐỒNG THỜI 3 điều kiện: đúng chủ thao tác, có quyền Thao tác ở phân hệ nguồn, đang đứng đúng phân hệ đó
+      const actorOk = this.isUndoActorMatchingCurrentUser(meta);
+      const permOk = !hasSession || (Boolean(targetModKey) && this.canActModule(targetModKey));
+      const tabOk = Boolean(targetModKey) && activeModKey === targetModKey;
+
+      if (!actorOk || !permOk || !tabOk) {
+        shouldShow = false;
+      }
+    }
+
     barEl.classList.toggle("hidden", !shouldShow);
-    barEl.classList.toggle("is-undone", effectiveMode === "UNDONE");
-    barEl.classList.toggle("is-reversible", effectiveMode === "REVERSIBLE");
+    barEl.classList.toggle("is-undone", shouldShow && effectiveMode === "UNDONE");
+    barEl.classList.toggle("is-reversible", shouldShow && effectiveMode === "REVERSIBLE");
 
     if (badgeEl) {
       badgeEl.innerText = this.actionDiffBarState.badge || "Đối chiếu vừa làm";
@@ -15032,10 +15641,10 @@ const AppUI = {
       textEl.innerText = this.actionDiffBarState.message || "";
     }
     if (undoBtn) {
-      undoBtn.disabled = !hasUndo;
+      undoBtn.disabled = !hasUndo || !shouldShow;
       undoBtn.classList.toggle("hidden", effectiveMode === "UNDONE" && !hasUndo);
-      undoBtn.classList.toggle("btn-primary", hasUndo);
-      undoBtn.classList.toggle("btn-outline", !hasUndo);
+      undoBtn.classList.toggle("btn-primary", hasUndo && shouldShow);
+      undoBtn.classList.toggle("btn-outline", !hasUndo || !shouldShow);
     }
     if (closeBtn) {
       closeBtn.classList.toggle("hidden", effectiveMode === "REVERSIBLE");
@@ -15044,6 +15653,26 @@ const AppUI = {
 
   handleUndoLastAction() {
     if (!window.omsEngine || typeof window.omsEngine.undoLastAction !== "function") return;
+    const rec = window.omsEngine.lastActionUndoRecord;
+    if (!rec) {
+      this.updateUndoActionBarUI();
+      return;
+    }
+
+    const targetModKey = this.normalizePermModKey(rec.moduleKey || this.currentMenuTab || "dashboard");
+    const hasSession = Boolean(window.userAuth && window.userAuth.currentUser);
+    if (hasSession && !this.isUndoActorMatchingCurrentUser(rec)) {
+      if (typeof alert === "function") {
+        alert("Thao tác gần nhất thuộc phiên làm việc của tài khoản khác — không được phép hoàn tác.");
+      }
+      this.updateUndoActionBarUI();
+      return;
+    }
+    if (hasSession && !this.guardModuleAction(targetModKey, "Hoàn tác thao tác")) {
+      this.updateUndoActionBarUI();
+      return;
+    }
+
     const res = window.omsEngine.undoLastAction();
     if (!res || !res.success) {
       this.updateUndoActionBarUI();
@@ -15058,7 +15687,10 @@ const AppUI = {
     this.actionDiffBarState = {
       mode: "UNDONE",
       badge: "Đã hoàn tác 1 bước",
-      message: `${res.message}${syncNote}`
+      message: `${res.message}${syncNote}`,
+      actorUserId: rec.actorUserId || "",
+      actorUsername: rec.actorUsername || "",
+      moduleKey: targetModKey
     };
 
     this.renderAll();
@@ -15066,7 +15698,14 @@ const AppUI = {
   },
 
   dismissActionDiffBar() {
-    this.actionDiffBarState = { mode: "NONE", badge: "", message: "" };
+    this.actionDiffBarState = {
+      mode: "NONE",
+      badge: "",
+      message: "",
+      actorUserId: "",
+      actorUsername: "",
+      moduleKey: ""
+    };
     this.updateUndoActionBarUI();
   },
 
@@ -15097,7 +15736,7 @@ const AppUI = {
   },
 
   updateCloudSyncStatusUI() {
-    if (!window.cloudSync) return;
+    if (typeof document === "undefined" || !window.cloudSync) return;
     const badgeEl = document.getElementById("cloudSyncStatusBadge");
     const lastSyncEl = document.getElementById("cloudLastSyncLabel");
 
@@ -15190,6 +15829,15 @@ const AppUI = {
 
   async handleManualCloudPush() {
     if (!window.cloudSync) return;
+    if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("sync")) {
+      this.showCloudFeedback(
+        "Tài khoản của bạn hiện không có quyền đẩy dữ liệu lên Google Sheets.",
+        false,
+        false,
+        true
+      );
+      return;
+    }
     if (window.cloudSync.isSandboxMode) {
       this.showCloudFeedback(
         "Đang bật Chế độ thử nghiệm — nút Đồng bộ dữ liệu lên Google Sheets đã được khóa để bảo vệ dữ liệu thực tế.",
@@ -15219,15 +15867,22 @@ const AppUI = {
 
   async handleManualCloudPull() {
     if (!window.cloudSync) return;
+    if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("sync")) {
+      this.showCloudFeedback(
+        "Tài khoản của bạn hiện không có quyền kéo dữ liệu từ Google Sheets.",
+        false,
+        false,
+        true
+      );
+      return;
+    }
     if (this.canAccessSettingsSub("cloudUrl")) {
       this.handleSaveCloudConfig(true);
     }
     const res = await window.cloudSync.pullStateFromCloud(false);
     if (res && res.success) {
       window.cloudSync._initialPullSettled = true;
-      if (window.omsEngine) {
-        window.omsEngine.lastActionUndoRecord = null;
-      }
+      this.resetSessionUndoState();
       this.dismissSandboxUnsyncedBanner();
     }
     this.syncShipmentsFromEngine();
@@ -16459,6 +17114,7 @@ const AppUI = {
       actionType: "APPROVE_ORDER",
       actionLabel: "Duyệt đơn hàng",
       targetCode: orderId,
+      moduleKey: "dashboard",
       beforeSummary: `Trạng thái: ${beforeStatusText} · Tồn khả dụng ${ord.sku}: ${beforeAvail}`,
       afterSummary: `Trạng thái: ${afterStatusText} · Tồn khả dụng ${ord.sku}: ${afterAvail}`,
       beforeSnapshot
@@ -16505,6 +17161,7 @@ const AppUI = {
         actionType: "BATCH_APPROVE_ORDERS",
         actionLabel: "Duyệt đơn hàng loạt",
         targetCode: `${count} đơn`,
+        moduleKey: "dashboard",
         beforeSummary: `${count} đơn chờ xử lý · Tổng tồn khả dụng: ${beforeTotalAvail}`,
         afterSummary: `Đã duyệt ${count} đơn · Tổng tồn khả dụng: ${afterTotalAvail}`,
         beforeSnapshot
@@ -16558,6 +17215,7 @@ const AppUI = {
       actionType: "CANCEL_ORDER",
       actionLabel: "Hủy đơn hàng",
       targetCode: orderId,
+      moduleKey: "dashboard",
       beforeSummary: `Trạng thái: ${beforeStatusText} · Tồn khả dụng ${ord.sku}: ${beforeAvail}`,
       afterSummary: `Trạng thái: Đã hủy · Tồn khả dụng ${ord.sku}: ${afterAvail}`,
       beforeSnapshot

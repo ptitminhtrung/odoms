@@ -120,7 +120,8 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       reports: { view: true, act: true },
       staff: { view: true, act: true },
       logs: { view: true, act: true },
-      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: true, channels: true }
+      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
+      auth: { skipOtpVerify: false }
     };
   }
   const r = String(role || "").trim();
@@ -135,7 +136,8 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       reports: { view: true, act: true },
       staff: { view: true, act: true },
       logs: { view: true, act: true },
-      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: true }
+      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: false, channels: true },
+      auth: { skipOtpVerify: false }
     };
   }
   return {
@@ -152,10 +154,12 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       view: true,
       theme: true,
       sandbox: true,
+      sandboxLocked: false,
       sync: true,
       cloudUrl: false,
       channels: r === "Chuyên viên Điều phối"
-    }
+    },
+    auth: { skipOtpVerify: false }
   };
 };
 
@@ -170,13 +174,14 @@ window.getEmptyCustomPermissions = function getEmptyCustomPermissions() {
     reports: { view: false, act: false },
     staff: { view: false, act: false },
     logs: { view: false, act: false },
-    settings: { view: true, theme: true, sandbox: true, sync: false, cloudUrl: false, channels: false }
+    settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: false, cloudUrl: false, channels: false },
+    auth: { skipOtpVerify: false }
   };
 };
 
-window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, isRoot = false) {
-  if (isRoot) {
-    return window.getDefaultPermissionsForRole(role, true);
+window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, isRoot = false, isHiddenBackup = false) {
+  if (isRoot || isHiddenBackup) {
+    return window.getDefaultPermissionsForRole(role, Boolean(isRoot));
   }
   let parsed = raw;
   if (typeof raw === "string") {
@@ -212,10 +217,26 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
     view: sSrc.view !== false,
     theme: sSrc.theme !== false,
     sandbox: sSrc.sandbox !== false,
+    sandboxLocked: Boolean(sSrc.sandboxLocked),
     sync: sSrc.sync !== false,
     cloudUrl: Boolean(sSrc.cloudUrl),
     channels: Boolean(sSrc.channels)
   };
+  const aSrc = parsed.auth && typeof parsed.auth === "object" ? parsed.auth : {};
+  out.auth = {
+    skipOtpVerify: Boolean(aSrc.skipOtpVerify)
+  };
+  if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
+    out.guestMeta = {
+      isGoogleGuest: Boolean(parsed.guestMeta.isGoogleGuest),
+      googleGuestNumber: Number(parsed.guestMeta.googleGuestNumber || 0),
+      googleName: String(parsed.guestMeta.googleName || "").trim(),
+      reviewStatus: String(parsed.guestMeta.reviewStatus || "PENDING").toUpperCase() === "APPROVED" ? "APPROVED" : "PENDING",
+      firstLoginAt: String(parsed.guestMeta.firstLoginAt || "").trim(),
+      reviewedAt: String(parsed.guestMeta.reviewedAt || "").trim(),
+      reviewedBy: String(parsed.guestMeta.reviewedBy || "").trim()
+    };
+  }
   return out;
 };
 
@@ -339,8 +360,9 @@ class UserAuthManager {
       status: String(u.status || "ACTIVE").toUpperCase(),
       isRoot,
       isHiddenBackup: isHidden,
-      verifyChannel: String(u.verifyChannel || "").trim(),
-      permissions: window.normalizeUserPermissions(u.permissions, roleStr, isRoot),
+      verifyChannelMasked: String(u.verifyChannelMasked || "").trim(),
+      trustedDeviceCount: Number(u.trustedDeviceCount || 0),
+      permissions: window.normalizeUserPermissions(u.permissions, roleStr, isRoot, isHidden),
       suspendUntil: String(u.suspendUntil || "").trim(),
       suspendReason: String(u.suspendReason || "").trim(),
       createdAt: String(u.createdAt || "").trim()
@@ -654,7 +676,9 @@ class UserAuthManager {
             action:
               res.authMethod === "OFFICE_IP"
                 ? "Đăng nhập thành công qua mạng nội bộ tin cậy"
-                : "Đăng nhập thành công vào hệ thống ODOMS",
+                : res.authMethod === "OTP_EXEMPT"
+                  ? "Đăng nhập thành công (tài khoản được miễn mã xác thực 6 số)"
+                  : "Đăng nhập thành công vào hệ thống ODOMS",
             ip: clientIp,
             status: "SUCCESS",
             isLoginEvent: true
@@ -721,24 +745,46 @@ class UserAuthManager {
         });
       }
       if (!res.user.isHiddenBackup) {
-        const logAction =
-          decision === "TRUST_AND_REMEMBER"
-            ? "Đăng nhập thành công và ghi nhớ thiết bị tin cậy (30 ngày)"
-            : decision === "DECLINE"
-              ? "Đăng nhập thành công phiên hiện tại (không lưu thiết bị tin cậy)"
-              : "Đăng nhập thành công và đánh dấu tin cậy thiết bị mới";
-        this.recordAccessLog(
-          {
-            username: res.user.id,
-            fullName: res.user.fullName,
-            role: res.user.role,
-            action: logAction,
-            ip: clientIp,
-            status: "SUCCESS",
-            isLoginEvent: true
-          },
-          { skipCloudSync: true }
-        );
+        if (res.auditLogEntry && typeof res.auditLogEntry === "object") {
+          const srvLog = Object.assign(
+            {
+              id: res.auditLogEntry.id || "LOG-" + Date.now(),
+              time: res.auditLogEntry.time || this.formatNow(),
+              username: res.auditLogEntry.username || res.user.id,
+              fullName: res.auditLogEntry.fullName || res.user.fullName,
+              role: res.auditLogEntry.role || res.user.role,
+              action: res.auditLogEntry.action || "Đăng nhập thành công phiên hiện tại (không lưu thiết bị tin cậy)",
+              ip: res.auditLogEntry.ip || clientIp,
+              status: res.auditLogEntry.status || "SUCCESS",
+              isLoginEvent: true
+            },
+            res.auditLogEntry
+          );
+          if (!this.accessLogs.some((l) => l && l.id === srvLog.id)) {
+            this.accessLogs.unshift(srvLog);
+            if (this.accessLogs.length > 100) this.accessLogs.pop();
+            this.saveAccessLogs(this.accessLogs, { skipCloudSync: true });
+          }
+        } else {
+          const logAction =
+            decision === "TRUST_AND_REMEMBER"
+              ? "Đăng nhập thành công và ghi nhớ thiết bị tin cậy (30 ngày)"
+              : decision === "DECLINE"
+                ? "Đăng nhập thành công phiên hiện tại (không lưu thiết bị tin cậy)"
+                : "Đăng nhập thành công và đánh dấu tin cậy thiết bị mới";
+          this.recordAccessLog(
+            {
+              username: res.user.id,
+              fullName: res.user.fullName,
+              role: res.user.role,
+              action: logAction,
+              ip: clientIp,
+              status: "SUCCESS",
+              isLoginEvent: true
+            },
+            { skipCloudSync: true }
+          );
+        }
       }
     } else if (res && res.status === "TRUST_DECLINED") {
       this.clearTrustedDeviceRecord();
@@ -987,6 +1033,36 @@ class UserAuthManager {
       return { success: true, user: res.user, message: res.message };
     }
     return { success: false, message: (res && res.message) || "Không thể cập nhật thông tin nhân sự." };
+  }
+
+  async approveGuestRemote(targetUserId) {
+    const cleanTargetId = String(targetUserId || "").trim();
+    if (!cleanTargetId) {
+      return { success: false, message: "Thiếu mã tài khoản Khách tham quan cần duyệt." };
+    }
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_UPDATE_PROFILE",
+      operation: "APPROVE_GUEST",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId: cleanTargetId,
+      clientIp: this.currentNetworkAddress || "Không xác định"
+    });
+    if (res && res.status === "SUCCESS") {
+      if (Array.isArray(res.users)) this.saveUsers(res.users);
+      this.recordAccessLog(
+        {
+          username: this.currentUser ? this.currentUser.id : "system",
+          fullName: this.currentUser ? this.currentUser.fullName : "Hệ thống",
+          role: this.currentUser ? this.currentUser.role : "Quản trị hệ thống",
+          action: `Xác nhận giữ quyền Khách tham quan cho tài khoản: ${res.user ? res.user.fullName : cleanTargetId} (${cleanTargetId})`,
+          ip: this.currentNetworkAddress || "Không xác định",
+          status: "SUCCESS"
+        },
+        { skipCloudSync: true }
+      );
+      return { success: true, user: res.user, users: this.users, message: res.message };
+    }
+    return { success: false, message: (res && res.message) || "Không thể duyệt tài khoản Khách tham quan." };
   }
 
   async resetStaffAuthRemote(targetUserId, rawUsernameForHash, newPassword) {
@@ -2465,8 +2541,58 @@ class OMSEngine {
     };
   }
 
+  // Xóa sạch trạng thái hoàn tác và lịch sử snapshot tạm trong RAM khi chuyển phiên / đăng xuất
+  clearReversibleAction() {
+    this.lastActionUndoRecord = null;
+    this.actionHistoryDiffs = [];
+  }
+
+  // Suy luận phân hệ phát sinh hành động cho kiểm soát phân quyền Thanh Hoàn tác
+  resolveReversibleModuleKey(actionType, explicitModuleKey = "", sourceTab = "") {
+    const norm = (k) => {
+      const raw = String(k || "").trim();
+      if (raw === "fifo") return "shipping";
+      if (raw === "backorder") return "ingest";
+      return raw;
+    };
+    const explicit = norm(explicitModuleKey);
+    if (explicit) return explicit;
+    const tabFallback = norm(
+      sourceTab || (typeof window !== "undefined" && window.AppUI && window.AppUI.currentMenuTab) || ""
+    );
+    switch (String(actionType || "").toUpperCase()) {
+      case "CREATE_WAYBILL":
+      case "UPDATE_WAYBILL":
+        return "qr_api";
+      case "RESTOCK":
+      case "ADD_PRODUCT":
+        return "inventory";
+      case "UPDATE_SHIPMENT_STATUS":
+        return "shipping";
+      case "APPROVE_ORDER":
+      case "UNCONFIRM_ORDER":
+      case "BATCH_APPROVE_ORDERS":
+        return tabFallback || "ingest";
+      case "CANCEL_ORDER":
+        return tabFallback || "dashboard";
+      default:
+        return tabFallback || "dashboard";
+    }
+  }
+
   // Lưu bản đối chiếu Trước → Sau và kích hoạt trạng thái có thể Hoàn tác 1 bước
-  recordReversibleAction({ actionType, actionLabel, targetCode, beforeSummary, afterSummary, beforeSnapshot }) {
+  recordReversibleAction({
+    actionType,
+    actionLabel,
+    targetCode,
+    beforeSummary,
+    afterSummary,
+    beforeSnapshot,
+    moduleKey,
+    sourceTab,
+    actorUserId,
+    actorUsername
+  }) {
     if (!beforeSnapshot) return null;
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
@@ -2475,6 +2601,11 @@ class OMSEngine {
     const cleanAfter = String(afterSummary || "Trạng thái sau").trim();
     const cleanTarget = String(targetCode || "").trim();
     const cleanLabel = String(actionLabel || "Thao tác nghiệp vụ").trim();
+
+    const curUser = (typeof window !== "undefined" && window.userAuth && window.userAuth.currentUser) || null;
+    const resolvedActorUserId = String(actorUserId || (curUser && (curUser.id || curUser.username)) || "").trim();
+    const resolvedActorUsername = String(actorUsername || (curUser && (curUser.username || curUser.id)) || "").trim();
+    const resolvedModuleKey = this.resolveReversibleModuleKey(actionType, moduleKey, sourceTab);
 
     const record = {
       id: "ACT-" + Date.now() + "-" + Math.floor(Math.random() * 100),
@@ -2486,6 +2617,9 @@ class OMSEngine {
       afterSummary: cleanAfter,
       diffText: `${cleanBefore} → ${cleanAfter}`,
       undoDiffText: `Từ [${cleanAfter}] → Về [${cleanBefore}]`,
+      actorUserId: resolvedActorUserId,
+      actorUsername: resolvedActorUsername,
+      moduleKey: resolvedModuleKey,
       snapshot: beforeSnapshot
     };
 
@@ -2840,8 +2974,9 @@ class CloudSyncAdapter {
   }
 
   // Bật / Tắt Chế độ thử nghiệm: không tự động kéo xóa hay đẩy Google Sheets; chỉ ghi Nhật ký Nghiệp vụ & cảnh báo khi có thay đổi thực khác bản gốc Google Sheets
-  setSandboxMode(enabled) {
+  setSandboxMode(enabled, options = {}) {
     const nextState = Boolean(enabled);
+    const silent = Boolean(options && options.silent);
     if (this.pushDebounceTimer) {
       clearTimeout(this.pushDebounceTimer);
       this.pushDebounceTimer = null;
@@ -2857,7 +2992,9 @@ class CloudSyncAdapter {
       }
       this.sandboxPendingChanges = [];
       this.isSandboxMode = true;
-      this.notifyUI();
+      if (!silent) {
+        this.notifyUI();
+      }
       return {
         isSandboxMode: true,
         pendingCount: 0,
@@ -2881,7 +3018,7 @@ class CloudSyncAdapter {
       );
       const extra = pendingChanges.length > 3 ? ", ..." : "";
       summaryText = `${shortItems.join("; ")}${extra}`;
-      if (window.omsEngine) {
+      if (!silent && window.omsEngine) {
         window.omsEngine.addLog(
           "warn",
           `[ĐÃ TẮT CHẾ ĐỘ THỬ NGHIỆM] Có ${pendingChanges.length} thay đổi chưa được đồng bộ lên Google Sheets: ${summaryText}.`
@@ -2891,7 +3028,9 @@ class CloudSyncAdapter {
       this.sandboxPendingChanges = [];
     }
 
-    this.notifyUI();
+    if (!silent) {
+      this.notifyUI();
+    }
     return {
       isSandboxMode: false,
       pendingCount: shouldWarn ? pendingChanges.length : 0,
