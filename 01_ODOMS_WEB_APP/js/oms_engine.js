@@ -3539,6 +3539,11 @@ class CloudSyncAdapter {
         })
       });
       const resJson = await response.json();
+      if (resJson && resJson.status === "SUCCESS" && Array.isArray(resJson.onlineUserIds)) {
+        this.liveOnlineUserIds = resJson.onlineUserIds
+          .map((id) => String(id || "").trim())
+          .filter(Boolean);
+      }
       if (
         resJson &&
         resJson.status === "SUCCESS" &&

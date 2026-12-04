@@ -98,6 +98,19 @@ const AppUI = {
   _revealChannelTimerId: null,
   _revealChannelInFlight: false,
   activeStaffCategoryTab: "company",
+  liveOnlineUserIds: new Set(),
+  _lastOnlineSignature: "",
+  _suspendPickerState: {
+    preset: "indefinite",
+    isOpen: false,
+    viewYear: 2026,
+    viewMonth: 11,
+    selectedYear: 2026,
+    selectedMonth: 11,
+    selectedDay: 1,
+    hour: 0,
+    minute: 0
+  },
 
   init() {
     this.initTheme();
@@ -1341,6 +1354,8 @@ const AppUI = {
     this.stopRealtimeHeartbeat();
     this.stopIdleTimeoutMonitor();
     this.hideCornerNoticeToast();
+    this.liveOnlineUserIds = new Set();
+    this._lastOnlineSignature = "";
     this.resetSessionUndoState();
     try {
       sessionStorage.removeItem(this.activeTabSessionKey);
@@ -1367,6 +1382,8 @@ const AppUI = {
       this.stopRealtimeHeartbeat();
       this.stopIdleTimeoutMonitor();
       this.hideCornerNoticeToast();
+      this.liveOnlineUserIds = new Set();
+      this._lastOnlineSignature = "";
       this.resetSessionUndoState();
       try {
         sessionStorage.removeItem(this.activeTabSessionKey);
@@ -1505,6 +1522,7 @@ const AppUI = {
   openStaffFromCornerNotice() {
     this.hideCornerNoticeToast();
     if (this.canViewModule("staff")) {
+      this.activeStaffCategoryTab = "pending";
       this.switchSidebarTab("staff");
       this.renderStaffManagement();
     }
@@ -1556,6 +1574,68 @@ const AppUI = {
         this.runRealtimeHeartbeatTick();
       }, intervalMs);
     }
+  },
+
+  updateLiveOnlinePresence(onlineIdsList) {
+    const nextSet = new Set();
+    if (Array.isArray(onlineIdsList)) {
+      onlineIdsList.forEach((id) => {
+        const clean = String(id || "").trim();
+        if (clean) nextSet.add(clean);
+      });
+    }
+    const curUser = window.userAuth && window.userAuth.currentUser;
+    if (curUser && curUser.id && !curUser.isHiddenBackup && String(curUser.status || "ACTIVE").toUpperCase() === "ACTIVE") {
+      nextSet.add(String(curUser.id).trim());
+    }
+    this.liveOnlineUserIds = nextSet;
+    const nextSig = Array.from(nextSet).sort().join("|");
+    const changed = nextSig !== this._lastOnlineSignature;
+    this._lastOnlineSignature = nextSig;
+
+    this.renderStaffOnlineSummaryBadge();
+    if (changed && this.currentMenuTab === "staff") {
+      const scrollWrap =
+        typeof document !== "undefined"
+          ? document.querySelector('[data-views="staff"] .odoms-table-scroll')
+          : null;
+      const prevScrollLeft = scrollWrap ? scrollWrap.scrollLeft : 0;
+      const prevScrollTop = scrollWrap ? scrollWrap.scrollTop : 0;
+      this.renderStaffManagement();
+      if (scrollWrap) {
+        scrollWrap.scrollLeft = prevScrollLeft;
+        scrollWrap.scrollTop = prevScrollTop;
+      }
+    }
+  },
+
+  renderStaffOnlineSummaryBadge() {
+    if (typeof document === "undefined") return;
+    const badgeEl = document.getElementById("staffOnlineSummaryBadge");
+    const textEl = document.getElementById("staffOnlineSummaryText");
+    if (!badgeEl || !textEl) return;
+
+    const visibleUsers = (window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : []).filter(
+      (u) => u && !u.isHiddenBackup && String(u.status || "ACTIVE").toUpperCase() === "ACTIVE"
+    );
+    const curUser = window.userAuth && window.userAuth.currentUser;
+    const activeOnlineSet = new Set(this.liveOnlineUserIds instanceof Set ? Array.from(this.liveOnlineUserIds) : []);
+    if (curUser && curUser.id && !curUser.isHiddenBackup && String(curUser.status || "ACTIVE").toUpperCase() === "ACTIVE") {
+      activeOnlineSet.add(String(curUser.id).trim());
+    }
+
+    const onlineNames = [];
+    visibleUsers.forEach((u) => {
+      if (activeOnlineSet.has(u.id)) {
+        onlineNames.push(u.fullName || u.id);
+      }
+    });
+    const count = onlineNames.length;
+    textEl.textContent = `Đang truy cập: ${count} tài khoản`;
+    badgeEl.title =
+      count > 0
+        ? `Đang truy cập: ${onlineNames.join(", ")}`
+        : "Chưa có tài khoản nhân sự nào đang truy cập";
   },
 
   stopRealtimeHeartbeat() {
@@ -1625,8 +1705,14 @@ const AppUI = {
           }
           this._lastKnownPendingGuestCount = nextPending;
         }
+        if (Array.isArray(res.onlineUserIds)) {
+          this.updateLiveOnlinePresence(res.onlineUserIds);
+        }
       } else {
         this.updateStaffPendingBadge(0);
+        if (Array.isArray(res.onlineUserIds)) {
+          this.updateLiveOnlinePresence(res.onlineUserIds);
+        }
       }
 
       const srvVer = String(res.dataVersion || "").trim();
@@ -1904,6 +1990,8 @@ const AppUI = {
     this.stopIdleTimeoutMonitor();
     this.stopRealtimeHeartbeat();
     this.hideCornerNoticeToast();
+    this.liveOnlineUserIds = new Set();
+    this._lastOnlineSignature = "";
     this.resetSessionUndoState();
     try {
       sessionStorage.removeItem(this.activeTabSessionKey);
@@ -4950,12 +5038,11 @@ const AppUI = {
       this.pendingSuspendUserId = u.id;
       const targetInfoEl = document.getElementById("suspendTargetUserInfo");
       if (targetInfoEl) {
-        targetInfoEl.innerHTML = `<strong>${u.fullName}</strong> <code class="odoms-username-code">${u.id}</code> &middot; ${this.normalizeStaffRoleDisplay(u.role)} &middot; <span class="odoms-muted-inline">${this.normalizeStaffDeptDisplay(u.department || "Phòng ban")}</span>`;
+        targetInfoEl.innerHTML = `<strong>${this.escapeLogHtml(u.fullName || "")}</strong> <code class="odoms-username-code">${this.escapeLogHtml(u.id || "")}</code> &middot; ${this.escapeLogHtml(this.normalizeStaffRoleDisplay(u.role))} &middot; <span class="odoms-muted-inline">${this.escapeLogHtml(this.normalizeStaffDeptDisplay(u.department || "Phòng ban"))}</span>`;
       }
-      const untilInput = document.getElementById("suspendUntilInput");
-      if (untilInput) untilInput.value = "Cho đến khi mở lại";
       const reasonInput = document.getElementById("suspendReasonInput");
       if (reasonInput) reasonInput.value = "";
+      this.initSuspendPickerModal();
 
       const modal = document.getElementById("userSuspendModal");
       if (modal) modal.classList.add("open");
@@ -4972,23 +5059,340 @@ const AppUI = {
     }
   },
 
-  setSuspendPreset(days) {
-    const input = document.getElementById("suspendUntilInput");
-    if (!input) return;
-    if (days === 0) {
-      input.value = "Cho đến khi mở lại";
+  addMonthsToDateSafe(baseDate, monthsToAdd) {
+    const src = baseDate instanceof Date ? baseDate : new Date();
+    const target = new Date(src.getFullYear(), src.getMonth() + Number(monthsToAdd || 0), 1, src.getHours(), src.getMinutes(), 0, 0);
+    const maxDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    target.setDate(Math.min(src.getDate(), maxDay));
+    return target;
+  },
+
+  initSuspendPickerModal() {
+    const now = new Date();
+    const def = new Date(now.getTime() + 60 * 60 * 1000);
+    this._suspendPickerState = {
+      preset: "indefinite",
+      isOpen: false,
+      viewYear: def.getFullYear(),
+      viewMonth: def.getMonth(),
+      selectedYear: def.getFullYear(),
+      selectedMonth: def.getMonth(),
+      selectedDay: def.getDate(),
+      hour: def.getHours(),
+      minute: def.getMinutes()
+    };
+    this.populateSuspendCalSelects();
+    this.showSuspendDateTimeError("");
+    this.syncSuspendPickerUI();
+  },
+
+  populateSuspendCalSelects() {
+    if (typeof document === "undefined") return;
+    const monthSel = document.getElementById("suspendCalMonthSelect");
+    const yearSel = document.getElementById("suspendCalYearSelect");
+    const nowYear = new Date().getFullYear();
+    if (monthSel && monthSel.options && monthSel.options.length !== 12) {
+      monthSel.innerHTML = Array.from({ length: 12 }, (_, m) => `<option value="${m}">Tháng ${m + 1}</option>`).join("");
+    }
+    if (yearSel && (!yearSel.options || yearSel.options.length === 0)) {
+      const opts = [];
+      for (let y = nowYear; y <= nowYear + 5; y++) {
+        opts.push(`<option value="${y}">${y}</option>`);
+      }
+      yearSel.innerHTML = opts.join("");
+    }
+  },
+
+  showSuspendDateTimeError(msg) {
+    if (typeof document === "undefined") return;
+    const errEl = document.getElementById("suspendDateTimeError");
+    if (!errEl) return;
+    const clean = String(msg || "").trim();
+    errEl.textContent = clean;
+    errEl.classList.toggle("hidden", !clean);
+  },
+
+  getFormattedSuspendPickerValues() {
+    const st = this._suspendPickerState || { preset: "indefinite" };
+    if (st.preset === "indefinite") {
+      return {
+        canonical: "Cho đến khi mở lại",
+        display: "Cho đến khi mở lại"
+      };
+    }
+    const pad = (n) => String(Math.max(0, Number(n) || 0)).padStart(2, "0");
+    const datePart = `${pad(st.selectedDay)}/${pad(st.selectedMonth + 1)}/${st.selectedYear}`;
+    const timePart = `${pad(st.hour)}:${pad(st.minute)}`;
+    return {
+      canonical: `${datePart} ${timePart}`,
+      display: `${datePart} lúc ${timePart}`
+    };
+  },
+
+  setSuspendPreset(presetOrDays) {
+    let key = String(presetOrDays === undefined || presetOrDays === null ? "indefinite" : presetOrDays).trim().toLowerCase();
+    if (key === "0") key = "indefinite";
+    else if (key === "7") key = "week";
+    else if (key === "30") key = "month";
+    else if (key === "90") key = "quarter";
+
+    const st = this._suspendPickerState || {};
+    const now = new Date();
+    this.showSuspendDateTimeError("");
+
+    if (key === "indefinite") {
+      st.preset = "indefinite";
+      st.isOpen = false;
+      this._suspendPickerState = st;
+      this.syncSuspendPickerUI();
       return;
     }
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    const dayStr = String(d.getDate()).padStart(2, "0");
-    const monthStr = String(d.getMonth() + 1).padStart(2, "0");
-    const yearStr = d.getFullYear();
-    input.value = `${dayStr}/${monthStr}/${yearStr} (${days} ngày tới)`;
+
+    let targetDate = null;
+    if (key === "week") {
+      targetDate = new Date(now.getTime());
+      targetDate.setDate(targetDate.getDate() + 7);
+    } else if (key === "month") {
+      targetDate = this.addMonthsToDateSafe(now, 1);
+    } else if (key === "quarter") {
+      targetDate = this.addMonthsToDateSafe(now, 3);
+    } else {
+      key = "custom";
+      if (!st.preset || st.preset === "indefinite") {
+        targetDate = new Date(now.getTime() + 60 * 60 * 1000);
+      } else {
+        targetDate = new Date(st.selectedYear, st.selectedMonth, st.selectedDay, st.hour, st.minute, 0, 0);
+      }
+    }
+
+    st.preset = key;
+    st.selectedYear = targetDate.getFullYear();
+    st.selectedMonth = targetDate.getMonth();
+    st.selectedDay = targetDate.getDate();
+    st.viewYear = targetDate.getFullYear();
+    st.viewMonth = targetDate.getMonth();
+    st.hour = targetDate.getHours();
+    st.minute = targetDate.getMinutes();
+    st.isOpen = true;
+    this._suspendPickerState = st;
+    this.syncSuspendPickerUI();
+  },
+
+  toggleSuspendDateTimePicker() {
+    const st = this._suspendPickerState || { preset: "indefinite", isOpen: false };
+    if (st.preset === "indefinite") {
+      this.setSuspendPreset("custom");
+      return;
+    }
+    st.isOpen = !st.isOpen;
+    this._suspendPickerState = st;
+    this.syncSuspendPickerUI();
+  },
+
+  shiftSuspendCalendarMonth(delta) {
+    const st = this._suspendPickerState;
+    if (!st) return;
+    const nowYear = new Date().getFullYear();
+    const minYear = nowYear;
+    const maxYear = nowYear + 5;
+    let m = Number(st.viewMonth || 0) + Number(delta || 0);
+    let y = Number(st.viewYear || nowYear);
+    while (m < 0) {
+      m += 12;
+      y -= 1;
+    }
+    while (m > 11) {
+      m -= 12;
+      y += 1;
+    }
+    if (y < minYear) {
+      y = minYear;
+      m = 0;
+    } else if (y > maxYear) {
+      y = maxYear;
+      m = 11;
+    }
+    st.viewYear = y;
+    st.viewMonth = m;
+    this.renderSuspendCalendarGrid();
+  },
+
+  handleSuspendCalSelectChange() {
+    if (typeof document === "undefined") return;
+    const st = this._suspendPickerState;
+    if (!st) return;
+    const monthSel = document.getElementById("suspendCalMonthSelect");
+    const yearSel = document.getElementById("suspendCalYearSelect");
+    if (monthSel) st.viewMonth = Math.min(11, Math.max(0, Number(monthSel.value) || 0));
+    if (yearSel) st.viewYear = Number(yearSel.value) || new Date().getFullYear();
+    this.renderSuspendCalendarGrid();
+  },
+
+  selectSuspendCalendarDay(year, month, day) {
+    const st = this._suspendPickerState;
+    if (!st) return;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const pickedStart = new Date(year, month, day).getTime();
+    if (pickedStart < todayStart) return;
+    st.selectedYear = year;
+    st.selectedMonth = month;
+    st.selectedDay = day;
+    st.viewYear = year;
+    st.viewMonth = month;
+    st.preset = "custom";
+    this.showSuspendDateTimeError("");
+    this.syncSuspendPickerUI();
+  },
+
+  selectSuspendTimePart(part, val) {
+    const st = this._suspendPickerState;
+    if (!st) return;
+    const num = Math.round(Number(val));
+    if (!isFinite(num)) return;
+    if (part === "hour") {
+      st.hour = Math.min(23, Math.max(0, num));
+    } else {
+      st.minute = Math.min(59, Math.max(0, num));
+    }
+    if (st.preset === "indefinite") {
+      const now = new Date();
+      st.preset = "custom";
+      st.selectedYear = now.getFullYear();
+      st.selectedMonth = now.getMonth();
+      st.selectedDay = now.getDate();
+    }
+    this.showSuspendDateTimeError("");
+    this.syncSuspendPickerUI();
+  },
+
+  handleSuspendTimeNumberInput(part, rawVal) {
+    if (rawVal === "" || rawVal === null || rawVal === undefined) return;
+    this.selectSuspendTimePart(part, rawVal);
+  },
+
+  renderSuspendCalendarGrid() {
+    if (typeof document === "undefined") return;
+    const st = this._suspendPickerState;
+    const gridEl = document.getElementById("suspendCalDaysGrid");
+    if (!st || !gridEl) return;
+
+    this.populateSuspendCalSelects();
+    const monthSel = document.getElementById("suspendCalMonthSelect");
+    const yearSel = document.getElementById("suspendCalYearSelect");
+    if (monthSel) monthSel.value = String(st.viewMonth);
+    if (yearSel) yearSel.value = String(st.viewYear);
+
+    const now = new Date();
+    const todayY = now.getFullYear();
+    const todayM = now.getMonth();
+    const todayD = now.getDate();
+    const todayStartMs = new Date(todayY, todayM, todayD).getTime();
+
+    const firstDow = new Date(st.viewYear, st.viewMonth, 1).getDay(); // 0=CN, 1=T2..6=T7
+    const leadingBlanks = (firstDow + 6) % 7; // T2 đầu tuần
+    const daysInMonth = new Date(st.viewYear, st.viewMonth + 1, 0).getDate();
+
+    const cells = [];
+    for (let i = 0; i < leadingBlanks; i++) {
+      cells.push('<span class="suspend-cal-day-pad" aria-hidden="true"></span>');
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const cellMs = new Date(st.viewYear, st.viewMonth, d).getTime();
+      const isPast = cellMs < todayStartMs;
+      const isToday = st.viewYear === todayY && st.viewMonth === todayM && d === todayD;
+      const isSelected =
+        st.preset !== "indefinite" &&
+        st.viewYear === st.selectedYear &&
+        st.viewMonth === st.selectedMonth &&
+        d === st.selectedDay;
+      const cls = [
+        "suspend-cal-day-btn",
+        isPast ? "is-past" : "",
+        isToday ? "is-today" : "",
+        isSelected ? "is-selected" : ""
+      ]
+        .filter(Boolean)
+        .join(" ");
+      cells.push(
+        `<button type="button" class="${cls}" ${isPast ? "disabled" : ""} onclick="AppUI.selectSuspendCalendarDay(${st.viewYear}, ${st.viewMonth}, ${d})">${d}</button>`
+      );
+    }
+    gridEl.innerHTML = cells.join("");
+  },
+
+  renderSuspendTimeLists() {
+    if (typeof document === "undefined") return;
+    const st = this._suspendPickerState;
+    if (!st) return;
+    const hourInp = document.getElementById("suspendHourInput");
+    const minInp = document.getElementById("suspendMinuteInput");
+    const pad = (n) => String(Math.max(0, Number(n) || 0)).padStart(2, "0");
+    if (hourInp) hourInp.value = pad(st.hour);
+    if (minInp) minInp.value = pad(st.minute);
+
+    const hourListEl = document.getElementById("suspendHourList");
+    if (hourListEl) {
+      hourListEl.innerHTML = Array.from({ length: 24 }, (_, h) => {
+        const sel = h === st.hour ? " is-selected" : "";
+        return `<button type="button" class="suspend-time-opt-btn${sel}" role="option" aria-selected="${h === st.hour ? "true" : "false"}" onclick="AppUI.selectSuspendTimePart('hour', ${h})">${pad(h)}</button>`;
+      }).join("");
+    }
+    const minListEl = document.getElementById("suspendMinuteList");
+    if (minListEl) {
+      minListEl.innerHTML = Array.from({ length: 60 }, (_, m) => {
+        const sel = m === st.minute ? " is-selected" : "";
+        return `<button type="button" class="suspend-time-opt-btn${sel}" role="option" aria-selected="${m === st.minute ? "true" : "false"}" onclick="AppUI.selectSuspendTimePart('minute', ${m})">${pad(m)}</button>`;
+      }).join("");
+    }
+  },
+
+  syncSuspendPickerUI() {
+    if (typeof document === "undefined") return;
+    const st = this._suspendPickerState;
+    if (!st) return;
+    const vals = this.getFormattedSuspendPickerValues();
+    const hiddenInp = document.getElementById("suspendUntilInput");
+    const dispEl = document.getElementById("suspendDateTimeDisplayText");
+    const toggleBar = document.getElementById("suspendDateTimeToggleBar");
+    const pickerEl = document.getElementById("suspendInlineDateTimePicker");
+
+    if (hiddenInp) hiddenInp.value = vals.canonical;
+    if (dispEl) dispEl.textContent = vals.display;
+    const shouldShowPicker = Boolean(st.isOpen && st.preset !== "indefinite");
+    if (toggleBar) toggleBar.setAttribute("aria-expanded", shouldShowPicker ? "true" : "false");
+    if (pickerEl) pickerEl.classList.toggle("hidden", !shouldShowPicker);
+
+    document.querySelectorAll("#suspendPresetRow .suspend-preset-btn").forEach((btn) => {
+      const pKey = btn.getAttribute("data-suspend-preset");
+      btn.classList.toggle("is-selected", pKey === st.preset);
+    });
+
+    if (shouldShowPicker) {
+      this.renderSuspendCalendarGrid();
+      this.renderSuspendTimeLists();
+    }
+  },
+
+  validateSuspendDateTime() {
+    const st = this._suspendPickerState || { preset: "indefinite" };
+    if (st.preset === "indefinite") {
+      this.showSuspendDateTimeError("");
+      return { ok: true, value: "Cho đến khi mở lại" };
+    }
+    const targetMs = new Date(st.selectedYear, st.selectedMonth, st.selectedDay, st.hour, st.minute, 0, 0).getTime();
+    if (!isFinite(targetMs) || targetMs <= Date.now()) {
+      const msg = "Thời điểm tạm khóa phải lớn hơn thời gian hiện tại. Vui lòng chọn ngày hoặc giờ muộn hơn.";
+      this.showSuspendDateTimeError(msg);
+      return { ok: false, message: msg };
+    }
+    this.showSuspendDateTimeError("");
+    return { ok: true, value: this.getFormattedSuspendPickerValues().canonical };
   },
 
   closeUserSuspendModal() {
     this.pendingSuspendUserId = null;
+    this.showSuspendDateTimeError("");
     const modal = document.getElementById("userSuspendModal");
     if (modal) modal.classList.remove("open");
   },
@@ -4996,9 +5400,12 @@ const AppUI = {
   async confirmSuspendUser() {
     if (!this.guardModuleAction("staff", "tạm khóa tài khoản")) return;
     if (!this.pendingSuspendUserId) return;
-    const untilInput = document.getElementById("suspendUntilInput");
+    const valRes = this.validateSuspendDateTime();
+    if (!valRes.ok) {
+      return;
+    }
     const reasonInput = document.getElementById("suspendReasonInput");
-    const suspendUntil = untilInput ? untilInput.value.trim() : "Cho đến khi mở lại";
+    const suspendUntil = valRes.value;
     const suspendReason = reasonInput ? reasonInput.value.trim() : "";
 
     const res = await window.userAuth.toggleStaffStatusRemote(
@@ -5007,6 +5414,10 @@ const AppUI = {
       suspendUntil,
       suspendReason
     );
+    if (res && !res.success && res.message) {
+      this.showSuspendDateTimeError(res.message);
+      return;
+    }
     alert(res.message);
     if (res.success) {
       window.omsEngine.addLog("warning", "[NHÂN SỰ] " + res.message + (suspendReason ? " - Lý do: " + suspendReason : ""));
@@ -11727,9 +12138,6 @@ const AppUI = {
 
   renderPendingGuestsAlert() {
     const boxEl = document.getElementById("pendingGuestsAlertBox");
-    const listEl = document.getElementById("pendingGuestsAlertList");
-    if (!boxEl || !listEl) return;
-
     const canManageStaff = this.canActModule("staff");
     const pendingGuests = canManageStaff
       ? (window.userAuth.users || []).filter((u) => this.isStaffPendingGuestAccount(u))
@@ -11740,41 +12148,9 @@ const AppUI = {
       this._lastKnownPendingGuestCount = pendingGuests.length;
     }
 
-    if (pendingGuests.length === 0 || this.activeStaffCategoryTab === "pending") {
-      boxEl.classList.add("hidden");
-      listEl.innerHTML = "";
-      return;
-    }
-
-    boxEl.classList.remove("hidden");
-    listEl.innerHTML = pendingGuests
-      .map((u) => {
-        const gm = (u.permissions && u.permissions.guestMeta) || {};
-        const safeId = this.escapeLogHtml(u.id || "");
-        const safeName = this.escapeLogHtml(u.fullName || "Khách tham quan");
-        const maskedCh = u.verifyChannelMasked ? this.escapeLogHtml(u.verifyChannelMasked) : "Chưa xác định";
-        const accessTime = this.escapeLogHtml(gm.firstLoginAt || u.createdAt || "--");
-        return `
-          <div class="staff-pending-guest-row" data-guest-id="${safeId}">
-            <div class="staff-pending-guest-info">
-              <div class="staff-pending-guest-name">${safeName}</div>
-              <div class="staff-pending-guest-meta">Hộp thư Google: ${maskedCh} · Truy cập lần đầu: ${accessTime}</div>
-            </div>
-            <div class="staff-pending-guest-actions">
-              <button type="button" class="btn btn-primary odoms-btn-30" onclick="AppUI.handleGrantStaffFromGuest('${safeId}')">
-                Cấp quyền nhân viên
-              </button>
-              <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.handleApproveGuest('${safeId}')">
-                Duyệt khách
-              </button>
-              <button type="button" class="btn btn-reject-guest odoms-btn-30" onclick="AppUI.handleRejectGuest('${safeId}')">
-                Không duyệt lần này
-              </button>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
+    if (!boxEl) return;
+    const shouldShow = Boolean(canManageStaff && pendingGuests.length > 0 && this.activeStaffCategoryTab === "pending");
+    boxEl.classList.toggle("hidden", !shouldShow);
   },
 
   handleGrantStaffFromGuest(userId) {
@@ -11824,6 +12200,7 @@ const AppUI = {
     this.activeStaffCategoryTab = activeTab;
 
     this.renderPendingGuestsAlert();
+    this.renderStaffOnlineSummaryBadge();
     const tbody = document.getElementById("staffUsersTableBody");
     if (!tbody) return;
 
@@ -11880,6 +12257,8 @@ const AppUI = {
     const svgUnlock = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
     const svgEdit = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>`;
     const svgTrash = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+    const svgCheck = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+    const svgRejectX = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
     const actorIsSysAdmin = this.isCurrentUserSystemAdmin();
     const activeSysAdminCount = this.countActiveVisibleSystemAdmins();
@@ -11927,32 +12306,50 @@ const AppUI = {
             ? '<span class="staff-type-badge is-guest">Khách</span>'
             : '<span class="staff-type-badge is-staff">Nhân sự</span>';
 
+        const isOtherLiveActive = Boolean(
+          !isCurrent &&
+            isActive &&
+            this.liveOnlineUserIds instanceof Set &&
+            this.liveOnlineUserIds.has(u.id)
+        );
+        const presenceLineHtml = isCurrent
+          ? '<div class="staff-presence-line is-self"><span class="staff-presence-sq is-self" aria-hidden="true"></span><span>Trạng thái: Đang đăng nhập</span></div>'
+          : isOtherLiveActive
+            ? '<div class="staff-presence-line is-active-live"><span class="staff-presence-sq is-active-live" aria-hidden="true"></span><span>Trạng thái: Đang truy cập</span></div>'
+            : '<div class="staff-presence-line is-inactive-live"><span>Trạng thái: Chưa truy cập</span></div>';
+
         const actionsHtml =
           activeTab === "pending"
-            ? `<div class="staff-pending-inline-actions" role="group" aria-label="Duyệt nhanh tài khoản ${safeUserId}">
+            ? `<div class="settings-segmented-control staff-action-seg" role="group" aria-label="Duyệt nhanh tài khoản ${safeUserId}">
                 <button
                   type="button"
-                  class="btn btn-primary staff-pending-inline-btn"
+                  class="settings-seg-btn settings-action-icon-btn staff-edit-btn ${canActStaff ? "" : "is-perm-locked"}"
                   onclick="AppUI.handleGrantStaffFromGuest('${safeUserId}')"
+                  title="Cấp quyền nhân viên"
+                  aria-label="Cấp quyền nhân viên"
                   ${canActStaff ? "" : "disabled"}
                 >
-                  Cấp quyền
+                  ${svgEdit}
                 </button>
                 <button
                   type="button"
-                  class="btn btn-outline staff-pending-inline-btn"
+                  class="settings-seg-btn settings-action-icon-btn staff-pending-approve-btn ${canActStaff ? "" : "is-perm-locked"}"
                   onclick="AppUI.handleApproveGuest('${safeUserId}')"
+                  title="Duyệt khách"
+                  aria-label="Duyệt khách"
                   ${canActStaff ? "" : "disabled"}
                 >
-                  Duyệt
+                  ${svgCheck}
                 </button>
                 <button
                   type="button"
-                  class="btn btn-reject-guest staff-pending-inline-btn"
+                  class="settings-seg-btn settings-action-icon-btn staff-pending-reject-btn ${canActStaff ? "" : "is-perm-locked"}"
                   onclick="AppUI.handleRejectGuest('${safeUserId}')"
+                  title="Không duyệt lần này"
+                  aria-label="Không duyệt lần này"
                   ${canActStaff ? "" : "disabled"}
                 >
-                  Từ chối
+                  ${svgRejectX}
                 </button>
               </div>`
             : `<div class="settings-segmented-control staff-action-seg" role="group" aria-label="Thao tác tài khoản ${safeUserId}">
@@ -11994,13 +12391,13 @@ const AppUI = {
           <td class="col-staff-name">
             <div class="staff-identity-cell">
               <div class="qa-avatar staff-avatar" aria-hidden="true">${this.escapeLogHtml(u.avatar || "NV")}</div>
-              <div class="staff-identity-text">
-                <div class="staff-full-name-row">
-                  <span class="staff-full-name">${this.escapeLogHtml(u.fullName || "")}</span>
+              <div class="staff-identity-stack-3">
+                <div class="staff-identity-line-name">${this.escapeLogHtml(u.fullName || "")}</div>
+                <div class="staff-identity-line-badges">
                   ${typeBadgeHtml}
-                  ${isCurrent ? '<span class="odoms-flat-badge is-info staff-current-badge">Đang đăng nhập</span>' : ""}
                   ${isPendingGuest ? '<span class="staff-badge-guest-pending">Chờ duyệt</span>' : ""}
                 </div>
+                ${presenceLineHtml}
               </div>
             </div>
           </td>

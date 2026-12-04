@@ -15,7 +15,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261124_v49" />
+  <link rel="stylesheet" href="css/style.css?v=20261124_v50" />
   <!-- Thư viện SheetJS hỗ trợ đọc/xuất trực tiếp file Excel .xlsx -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -2709,7 +2709,7 @@
         <!-- 10. PHÂN HỆ NHÂN SỰ & PHÂN QUYỀN GỌN PHẲNG 0PX (Nhóm HỆ THỐNG) -->
         <section class="oms-view-section hidden" data-views="staff">
           <div class="staff-minimal-wrap">
-            <!-- Khối 1: Thanh nhắc duyệt Khách tham quan Google (chỉ hiển thị với Quản trị nhân sự khi có khách mới) -->
+            <!-- Khối 1: Thanh nhắc duyệt Khách tham quan Google (chỉ hiển thị ở tab Chờ duyệt khi có khách mới) -->
             <div id="pendingGuestsAlertBox" class="staff-pending-guests-box hidden" role="region" aria-label="Khách tham quan mới truy cập qua Google">
               <div class="staff-pending-guests-head">
                 <div class="staff-pending-guests-title-group">
@@ -2717,7 +2717,6 @@
                   <span class="staff-pending-guests-sub">Có khách tham quan mới truy cập bằng tài khoản Google — bạn có muốn cấp quyền thao tác trên hệ thống không?</span>
                 </div>
               </div>
-              <div id="pendingGuestsAlertList" class="staff-pending-guests-list"></div>
             </div>
 
             <!-- Khối 2: Nhóm Danh sách nhân sự -->
@@ -2741,42 +2740,48 @@
                 </button>
               </div>
               <div id="staffCategoryTabsBar" class="staff-category-tabs-bar no-print" role="tablist" aria-label="Phân loại tài khoản nhân sự">
-                <button
-                  type="button"
-                  id="btnStaffFilterCompany"
-                  class="staff-category-tab-btn is-active"
-                  data-staff-filter="company"
-                  role="tab"
-                  aria-selected="true"
-                  onclick="AppUI.setStaffCategoryTab('company')"
-                >
-                  <span>Nhân sự công ty</span>
-                  <span id="staffTabCountCompany" class="staff-tab-count-badge">0</span>
-                </button>
-                <button
-                  type="button"
-                  id="btnStaffFilterGuests"
-                  class="staff-category-tab-btn"
-                  data-staff-filter="guests"
-                  role="tab"
-                  aria-selected="false"
-                  onclick="AppUI.setStaffCategoryTab('guests')"
-                >
-                  <span>Khách tham quan</span>
-                  <span id="staffTabCountGuests" class="staff-tab-count-badge">0</span>
-                </button>
-                <button
-                  type="button"
-                  id="btnStaffFilterPending"
-                  class="staff-category-tab-btn"
-                  data-staff-filter="pending"
-                  role="tab"
-                  aria-selected="false"
-                  onclick="AppUI.setStaffCategoryTab('pending')"
-                >
-                  <span>Chờ duyệt</span>
-                  <span id="staffTabCountPending" class="staff-tab-count-badge is-alert">0</span>
-                </button>
+                <div class="staff-category-tabs-left">
+                  <button
+                    type="button"
+                    id="btnStaffFilterCompany"
+                    class="staff-category-tab-btn is-active"
+                    data-staff-filter="company"
+                    role="tab"
+                    aria-selected="true"
+                    onclick="AppUI.setStaffCategoryTab('company')"
+                  >
+                    <span>Nhân sự công ty</span>
+                    <span id="staffTabCountCompany" class="staff-tab-count-badge">0</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btnStaffFilterGuests"
+                    class="staff-category-tab-btn"
+                    data-staff-filter="guests"
+                    role="tab"
+                    aria-selected="false"
+                    onclick="AppUI.setStaffCategoryTab('guests')"
+                  >
+                    <span>Khách tham quan</span>
+                    <span id="staffTabCountGuests" class="staff-tab-count-badge">0</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btnStaffFilterPending"
+                    class="staff-category-tab-btn"
+                    data-staff-filter="pending"
+                    role="tab"
+                    aria-selected="false"
+                    onclick="AppUI.setStaffCategoryTab('pending')"
+                  >
+                    <span>Chờ duyệt</span>
+                    <span id="staffTabCountPending" class="staff-tab-count-badge is-alert">0</span>
+                  </button>
+                </div>
+                <div id="staffOnlineSummaryBadge" class="staff-online-summary-badge" title="Danh sách tài khoản đang mở hệ thống">
+                  <span class="staff-presence-sq is-active-live" aria-hidden="true"></span>
+                  <span id="staffOnlineSummaryText">Đang truy cập: 0 tài khoản</span>
+                </div>
               </div>
               <div class="settings-group-box staff-table-box">
                 <div class="odoms-table-scroll">
@@ -3937,10 +3942,10 @@
   </div>
 
   <!-- Nạp các module JavaScript -->
-  <script src="js/mock_data.js?v=20261124_v49"></script>
-  <script src="js/oms_engine.js?v=20261124_v49"></script>
-  <script src="js/excel_handler.js?v=20261124_v49"></script>
-  <script src="js/app.js?v=20261124_v49"></script>
+  <script src="js/mock_data.js?v=20261124_v50"></script>
+  <script src="js/oms_engine.js?v=20261124_v50"></script>
+  <script src="js/excel_handler.js?v=20261124_v50"></script>
+  <script src="js/app.js?v=20261124_v50"></script>
 
   <!-- HỘP THOẠI HÀNH TRÌNH GIAO NHẬN PHẲNG 0PX (#shippingMapModal, v33) -->
   <div id="shippingMapModal" class="modal-backdrop odoms-flat-modal-backdrop ship-map-modal-backdrop" onclick="if(event.target===this) AppUI.closeShippingMapModal()">
@@ -3965,7 +3970,7 @@
   </div>
   <!-- MODAL XÁC NHẬN TẠM KHÓA TÀI KHOẢN -->
   <div id="userSuspendModal" class="modal-backdrop odoms-flat-modal-backdrop" onclick="if(event.target===this) AppUI.closeUserSuspendModal()">
-    <div class="modal-dialog odoms-flat-modal odoms-flat-modal-md" role="dialog" aria-modal="true" aria-labelledby="suspendModalTitle">
+    <div class="modal-dialog odoms-flat-modal odoms-flat-modal-suspend" role="dialog" aria-modal="true" aria-labelledby="suspendModalTitle">
       <div class="odoms-modal-header">
         <div class="odoms-modal-title-group">
           <h3 id="suspendModalTitle" class="odoms-modal-title">Tạm khóa tài khoản</h3>
@@ -3984,21 +3989,90 @@
           <div id="suspendTargetUserInfo" class="odoms-modal-info-value">-</div>
         </div>
         <div class="odoms-field">
-          <label class="odoms-field-label" for="suspendUntilInput">Tạm khóa tài khoản đến khi nào? *</label>
-          <div class="odoms-preset-row">
-            <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.setSuspendPreset(7)">1 tuần</button>
-            <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.setSuspendPreset(30)">1 tháng</button>
-            <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.setSuspendPreset(90)">3 tháng</button>
-            <button type="button" class="btn btn-outline odoms-btn-30" onclick="AppUI.setSuspendPreset(0)">Vô thời hạn</button>
+          <label class="odoms-field-label" for="suspendDateTimeToggleBar">Tạm khóa tài khoản đến khi nào? *</label>
+          <div id="suspendPresetRow" class="odoms-preset-row suspend-preset-row" role="group" aria-label="Chọn nhanh thời hạn tạm khóa">
+            <button type="button" id="btnSuspendPresetWeek" class="btn btn-outline odoms-btn-30 suspend-preset-btn" data-suspend-preset="week" onclick="AppUI.setSuspendPreset('week')">1 tuần</button>
+            <button type="button" id="btnSuspendPresetMonth" class="btn btn-outline odoms-btn-30 suspend-preset-btn" data-suspend-preset="month" onclick="AppUI.setSuspendPreset('month')">1 tháng</button>
+            <button type="button" id="btnSuspendPresetQuarter" class="btn btn-outline odoms-btn-30 suspend-preset-btn" data-suspend-preset="quarter" onclick="AppUI.setSuspendPreset('quarter')">3 tháng</button>
+            <button type="button" id="btnSuspendPresetIndefinite" class="btn btn-outline odoms-btn-30 suspend-preset-btn is-selected" data-suspend-preset="indefinite" onclick="AppUI.setSuspendPreset('indefinite')">Vô thời hạn</button>
+            <button type="button" id="btnSuspendPresetCustom" class="btn btn-outline odoms-btn-30 suspend-preset-btn" data-suspend-preset="custom" onclick="AppUI.setSuspendPreset('custom')">Tùy chọn</button>
           </div>
-          <input type="text" id="suspendUntilInput" class="form-control odoms-ctrl-34" placeholder="VD: 15/11/2026 hoặc 'Cho đến khi mở lại'" value="Cho đến khi mở lại" />
+          <input type="hidden" id="suspendUntilInput" value="Cho đến khi mở lại" />
+          <button
+            type="button"
+            id="suspendDateTimeToggleBar"
+            class="suspend-dt-toggle-bar"
+            onclick="AppUI.toggleSuspendDateTimePicker()"
+            aria-expanded="false"
+            aria-controls="suspendInlineDateTimePicker"
+          >
+            <span class="suspend-dt-toggle-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="0"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+            </span>
+            <span id="suspendDateTimeDisplayText" class="suspend-dt-toggle-value">Cho đến khi mở lại</span>
+            <span class="suspend-dt-toggle-chevron" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </span>
+          </button>
+          <div id="suspendDateTimeError" class="suspend-dt-error hidden" role="alert"></div>
+          <div id="suspendInlineDateTimePicker" class="suspend-inline-picker hidden" role="region" aria-label="Bảng chọn ngày tháng năm và giờ phút tạm khóa">
+            <div class="suspend-picker-cal-col">
+              <div class="suspend-cal-header">
+                <button type="button" id="btnSuspendCalPrev" class="suspend-cal-nav-btn" onclick="AppUI.shiftSuspendCalendarMonth(-1)" title="Tháng trước" aria-label="Tháng trước">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <div class="suspend-cal-selects">
+                  <select id="suspendCalMonthSelect" class="suspend-cal-select" aria-label="Chọn tháng" onchange="AppUI.handleSuspendCalSelectChange()"></select>
+                  <select id="suspendCalYearSelect" class="suspend-cal-select" aria-label="Chọn năm" onchange="AppUI.handleSuspendCalSelectChange()"></select>
+                </div>
+                <button type="button" id="btnSuspendCalNext" class="suspend-cal-nav-btn" onclick="AppUI.shiftSuspendCalendarMonth(1)" title="Tháng sau" aria-label="Tháng sau">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+              </div>
+              <div class="suspend-cal-weekdays" aria-hidden="true">
+                <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+              </div>
+              <div id="suspendCalDaysGrid" class="suspend-cal-days-grid"></div>
+            </div>
+            <div class="suspend-picker-time-col">
+              <div class="suspend-time-head">Giờ &amp; Phút</div>
+              <div class="suspend-time-inputs-row">
+                <div class="suspend-time-input-group">
+                  <label class="suspend-time-sub-label" for="suspendHourInput">Giờ</label>
+                  <input type="number" id="suspendHourInput" class="suspend-time-num-input" min="0" max="23" value="00" oninput="AppUI.handleSuspendTimeNumberInput('hour', this.value)" />
+                </div>
+                <span class="suspend-time-colon" aria-hidden="true">:</span>
+                <div class="suspend-time-input-group">
+                  <label class="suspend-time-sub-label" for="suspendMinuteInput">Phút</label>
+                  <input type="number" id="suspendMinuteInput" class="suspend-time-num-input" min="0" max="59" value="00" oninput="AppUI.handleSuspendTimeNumberInput('minute', this.value)" />
+                </div>
+              </div>
+              <div class="suspend-time-columns">
+                <div class="suspend-time-list-col">
+                  <div class="suspend-time-col-label">Giờ</div>
+                  <div id="suspendHourList" class="suspend-time-scroll-list" role="listbox" aria-label="Chọn giờ"></div>
+                </div>
+                <div class="suspend-time-list-col">
+                  <div class="suspend-time-col-label">Phút</div>
+                  <div id="suspendMinuteList" class="suspend-time-scroll-list" role="listbox" aria-label="Chọn phút"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="odoms-field">
           <label class="odoms-field-label" for="suspendReasonInput">Lý do tạm khóa (Tùy chọn)</label>
           <input type="text" id="suspendReasonInput" class="form-control odoms-ctrl-34" placeholder="VD: Nghỉ phép / Kiểm tra đối soát / Tạm khóa thời vụ" />
         </div>
         <div class="settings-sync-feedback is-warning odoms-modal-notice">
-          <strong>Lưu ý:</strong> Khi chuyển sang <strong>Tạm khóa</strong>, nhân viên sẽ không thể đăng nhập vào hệ thống. Toàn bộ dữ liệu đơn hàng và lịch sử đã xử lý trước đây vẫn được bảo lưu nguyên vẹn.
+          <strong>Lưu ý:</strong> Khi chuyển sang <strong>Tạm khóa</strong>, nhân viên sẽ không thể đăng nhập vào hệ thống cho đến khi hết hạn hoặc được mở lại. Toàn bộ dữ liệu đơn hàng và lịch sử đã xử lý trước đây vẫn được bảo lưu nguyên vẹn.
         </div>
       </div>
       <div class="odoms-modal-footer">

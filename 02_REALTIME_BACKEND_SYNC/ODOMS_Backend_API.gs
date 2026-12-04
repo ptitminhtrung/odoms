@@ -167,7 +167,9 @@ const ODOMS_CONFIG = {
     PBKDF2_PREFIX: "pbkdf2_sha512",
     PBKDF2_ITERATIONS: 10000,
     PBKDF2_SALT_BYTES: 16,
-    PBKDF2_KEY_BYTES: 64
+    PBKDF2_KEY_BYTES: 64,
+    PRESENCE_CACHE_PREFIX: "PRESENCE_",
+    PRESENCE_TTL_SEC: 40
   },
   CARRIER_POS_LABEL: "Tại quầy",
   CARRIER_UNASSIGNED_LABEL: "Chưa gán ĐVVC",
@@ -1160,6 +1162,32 @@ function readAllSheetsState(ss, options) {
   const parsedUsers = usersRaw.map(function (u) {
     return parseUserSheetRowBackend_(u);
   });
+  const expiredUnlockedUsers = [];
+  const pullNowMs = Date.now();
+  parsedUsers.forEach(function (u) {
+    if (isTemporarySuspensionExpired_(u, pullNowMs)) {
+      u.status = "ACTIVE";
+      u.suspendUntil = "";
+      u.suspendReason = "";
+      expiredUnlockedUsers.push(u);
+    }
+  });
+  if (expiredUnlockedUsers.length > 0) {
+    withShortSheetLock_(function () {
+      writeUsersSheet(ss, parsedUsers);
+    });
+    expiredUnlockedUsers.forEach(function (u) {
+      appendAuditLogRow_(ss, {
+        username: "system",
+        fullName: "Hệ thống",
+        action: "Tự động mở khóa tài khoản do đã hết thời hạn tạm khóa: " + u.fullName + " (" + u.id + ")",
+        ip: "Hệ thống ODOMS",
+        status: "SUCCESS",
+        isHiddenBackup: false,
+        isLoginEvent: false
+      });
+    });
+  }
   const warmCache = getScriptCacheSafe_();
   if (warmCache && parsedUsers.length > 0) {
     try {
@@ -4218,6 +4246,196 @@ function bumpDataVersionCache_(pendingGuestsCountOpt) {
   return nextVer;
 }
 
+function markUserPresenceOnline_(userObj) {
+  if (!userObj || !userObj.id || userObj.isHiddenBackup) return false;
+  const cache = getScriptCacheSafe_();
+  if (!cache) return false;
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const prefix = String(secCfg.PRESENCE_CACHE_PREFIX || "PRESENCE_");
+  const ttlSec = Math.max(15, Number(secCfg.PRESENCE_TTL_SEC || 40));
+  try {
+    cache.put(prefix + String(userObj.id).trim(), String(Date.now()), ttlSec);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function clearUserPresence_(userId) {
+  const cleanId = String(userId || "").trim();
+  if (!cleanId) return false;
+  const cache = getScriptCacheSafe_();
+  if (!cache) return false;
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const prefix = String(secCfg.PRESENCE_CACHE_PREFIX || "PRESENCE_");
+  try {
+    cache.remove(prefix + cleanId);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function getOnlineVisibleUserIdsFromCache_(cache) {
+  const activeCache = cache || getScriptCacheSafe_();
+  if (!activeCache) return [];
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const prefix = String(secCfg.PRESENCE_CACHE_PREFIX || "PRESENCE_");
+  let cachedUsers = [];
+  try {
+    const rawUsers = activeCache.get(secCfg.USERS_CACHE_KEY);
+    if (rawUsers) {
+      const parsed = JSON.parse(rawUsers);
+      if (Array.isArray(parsed)) cachedUsers = parsed;
+    }
+  } catch (e) {}
+  if (!cachedUsers.length) return [];
+
+  const activeIds = [];
+  const keys = [];
+  for (let i = 0; i < cachedUsers.length; i++) {
+    const u = cachedUsers[i];
+    if (!u || !u.id || u.isHiddenBackup) continue;
+    if (String(u.status || "").trim().toUpperCase() !== "ACTIVE") continue;
+    const uid = String(u.id).trim();
+    if (!uid) continue;
+    activeIds.push(uid);
+    keys.push(prefix + uid);
+  }
+  if (!keys.length) return [];
+
+  let valuesMap = null;
+  try {
+    if (typeof activeCache.getAll === "function") {
+      valuesMap = activeCache.getAll(keys) || {};
+    }
+  } catch (e) {
+    valuesMap = null;
+  }
+
+  const onlineIds = [];
+  for (let i = 0; i < activeIds.length; i++) {
+    const uid = activeIds[i];
+    const k = keys[i];
+    let val = null;
+    if (valuesMap && typeof valuesMap === "object") {
+      val = valuesMap[k];
+    } else {
+      try {
+        val = activeCache.get(k);
+      } catch (e) {}
+    }
+    if (val !== null && val !== undefined && String(val).trim() !== "") {
+      onlineIds.push(uid);
+    }
+  }
+  return onlineIds;
+}
+
+function normalizeSuspendUntilInput_(rawStr) {
+  const s = String(rawStr || "").trim();
+  if (!s || /^Cho đến khi mở lại$/i.test(s)) {
+    return "Cho đến khi mở lại";
+  }
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s*(?:lúc\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/i);
+  if (!m) return s;
+  const dd = String(Number(m[1])).padStart(2, "0");
+  const mm = String(Number(m[2])).padStart(2, "0");
+  const yyyy = String(m[3]);
+  if (m[4] !== undefined && m[5] !== undefined) {
+    const hh = String(Number(m[4])).padStart(2, "0");
+    const min = String(Number(m[5])).padStart(2, "0");
+    return dd + "/" + mm + "/" + yyyy + " " + hh + ":" + min;
+  }
+  return dd + "/" + mm + "/" + yyyy;
+}
+
+function parseSuspendUntilMs_(suspendUntilStr) {
+  const raw = String(suspendUntilStr || "").trim();
+  if (!raw) return null;
+  if (/^(Cho đến khi mở lại|Từ chối duyệt khách)$/i.test(raw)) return null;
+  const m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s*(?:lúc\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/i);
+  if (!m) return null;
+  const dd = Number(m[1]);
+  const mm = Number(m[2]);
+  const yyyy = Number(m[3]);
+  const hasTime = m[4] !== undefined && m[5] !== undefined;
+  const hh = hasTime ? Number(m[4]) : 23;
+  const min = hasTime ? Number(m[5]) : 59;
+  const sec = hasTime ? (m[6] !== undefined ? Number(m[6]) : 0) : 59;
+  if (
+    !isFinite(dd) ||
+    !isFinite(mm) ||
+    !isFinite(yyyy) ||
+    dd < 1 ||
+    dd > 31 ||
+    mm < 1 ||
+    mm > 12 ||
+    yyyy < 2000 ||
+    yyyy > 2100 ||
+    hh < 0 ||
+    hh > 23 ||
+    min < 0 ||
+    min > 59 ||
+    sec < 0 ||
+    sec > 59
+  ) {
+    return null;
+  }
+  const dt = new Date(yyyy, mm - 1, dd, hh, min, sec, 0);
+  if (dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) {
+    return null;
+  }
+  return dt.getTime();
+}
+
+function isTemporarySuspensionExpired_(userObj, nowMsOpt) {
+  if (!userObj) return false;
+  if (String(userObj.status || "").trim().toUpperCase() !== "INACTIVE") return false;
+  const gm = userObj.permissions && userObj.permissions.guestMeta;
+  if (gm && String(gm.reviewStatus || "").trim().toUpperCase() === "REJECTED") {
+    return false;
+  }
+  const untilMs = parseSuspendUntilMs_(userObj.suspendUntil);
+  if (untilMs === null) return false;
+  const nowMs = nowMsOpt !== undefined && nowMsOpt !== null && isFinite(Number(nowMsOpt)) ? Number(nowMsOpt) : Date.now();
+  return untilMs <= nowMs;
+}
+
+function autoUnlockExpiredSuspensionForUser_(ss, userObj, clientIpOpt) {
+  if (!userObj || !userObj.id || !isTemporarySuspensionExpired_(userObj)) return false;
+  const activeSs = getSpreadsheetLazy_(ss);
+  userObj.status = "ACTIVE";
+  userObj.suspendUntil = "";
+  userObj.suspendReason = "";
+  if (activeSs) {
+    withShortSheetLock_(function () {
+      const freshUsers = readAllInternalUsers_(activeSs);
+      const target = freshUsers.find(function (u) {
+        return u && u.id === userObj.id;
+      });
+      if (target) {
+        target.status = "ACTIVE";
+        target.suspendUntil = "";
+        target.suspendReason = "";
+        writeUsersSheet(activeSs, freshUsers);
+      } else {
+        invalidateUsersCache_();
+      }
+    });
+    appendAuditLogRow_(activeSs, {
+      username: "system",
+      fullName: "Hệ thống",
+      action: "Tự động mở khóa tài khoản do đã hết thời hạn tạm khóa: " + userObj.fullName + " (" + userObj.id + ")",
+      ip: String(clientIpOpt || "Hệ thống ODOMS").trim() || "Hệ thống ODOMS",
+      status: "SUCCESS",
+      isHiddenBackup: false,
+      isLoginEvent: false
+    });
+  }
+  return true;
+}
+
 function handleHeartbeatFast_(sessionToken) {
   const cleanTok = String(sessionToken || "").trim();
   const check = lookupValidSessionRecord_(null, cleanTok);
@@ -4229,6 +4447,7 @@ function handleHeartbeatFast_(sessionToken) {
     };
   }
   const actor = check.actor;
+  markUserPresenceOnline_(actor);
   const perms = normalizePermissionsBackend_(
     actor.permissions,
     actor.role,
@@ -4243,6 +4462,7 @@ function handleHeartbeatFast_(sessionToken) {
   let dataVersion = "";
   let pendingGuestCount = canManageStaff ? null : 0;
   let liveIdleTimeoutSec = clampIdleTimeoutSec_(perms && perms.auth ? perms.auth.idleTimeoutSec : 300);
+  let onlineUserIds = [];
 
   if (cache) {
     // Đọc trực tiếp idleTimeoutSec của đúng session.userId từ bộ đệm ODOMS_NHANSU_CACHE_V1 (0 mở SpreadsheetApp)
@@ -4275,6 +4495,10 @@ function handleHeartbeatFast_(sessionToken) {
         } else {
           pendingGuestCount = null;
         }
+        onlineUserIds = getOnlineVisibleUserIdsFromCache_(cache);
+        if (!actor.isHiddenBackup && actor.id && onlineUserIds.indexOf(actor.id) === -1) {
+          onlineUserIds.push(actor.id);
+        }
       }
     } catch (e) {
       if (!dataVersion) dataVersion = String(Date.now());
@@ -4288,6 +4512,8 @@ function handleHeartbeatFast_(sessionToken) {
     sessionValid: true,
     dataVersion: dataVersion,
     pendingGuestCount: canManageStaff ? pendingGuestCount : 0,
+    onlineUserIds: canManageStaff ? onlineUserIds : [],
+    onlineCount: canManageStaff ? onlineUserIds.length : 0,
     idleTimeoutSec: liveIdleTimeoutSec,
     serverTime: formatNowVN()
   };
@@ -4908,6 +5134,7 @@ function revokeAllServerSessionsForUser_(userId) {
       cache.put("REVOKED_AT_" + String(userId).trim(), String(Date.now()), ODOMS_CONFIG.AUTH_SECURITY.SERVER_SESSION_TTL_SEC);
     } catch (e) {}
   }
+  clearUserPresence_(userId);
 }
 
 function lookupValidSessionRecord_(ss, sessionToken) {
@@ -5117,6 +5344,10 @@ function handleAuthLogin_(ss, payload) {
   }
 
   if (found.status !== "ACTIVE") {
+    autoUnlockExpiredSuspensionForUser_(ss, found, clientIp);
+  }
+
+  if (found.status !== "ACTIVE") {
     const isRejectedGuest = Boolean(found.permissions && found.permissions.guestMeta && found.permissions.guestMeta.reviewStatus === "REJECTED");
     if (isRejectedGuest) {
       return {
@@ -5179,6 +5410,7 @@ function handleAuthLogin_(ss, payload) {
       updateSingleUserTrustedDevicesCell_(ss, found.id, activeDevices);
     }
     const sessionToken = createServerSession_(found);
+    markUserPresenceOnline_(found);
     const authMethod = isTrustedIp
       ? "OFFICE_IP"
       : matchedDevice
@@ -5512,6 +5744,7 @@ function handleAuthVerifyOtp_(ss, payload) {
     }
 
     const sessionToken = createServerSession_(found);
+    markUserPresenceOnline_(found);
     appendAuditLogRow_(ss, {
       username: found.id,
       fullName: found.fullName,
@@ -5613,6 +5846,9 @@ function handleAuthTrustLogin_(ss, payload) {
   const found = users.find(function (u) {
     return u.id === userId;
   });
+  if (found && found.status !== "ACTIVE") {
+    autoUnlockExpiredSuspensionForUser_(ss, found, clientIp);
+  }
   if (!found || found.status !== "ACTIVE") {
     return {
       status: "TRUST_REVOKED",
@@ -5646,6 +5882,7 @@ function handleAuthTrustLogin_(ss, payload) {
   }
 
   const sessionToken = createServerSession_(found);
+  markUserPresenceOnline_(found);
   appendAuditLogRow_(ss, {
     username: found.id,
     fullName: found.fullName,
@@ -5666,6 +5903,9 @@ function handleAuthTrustLogin_(ss, payload) {
 }
 
 function completeGoogleMatchedUserLogin_(ss, found, clientIp) {
+  if (found && found.status !== "ACTIVE") {
+    autoUnlockExpiredSuspensionForUser_(ss, found, clientIp);
+  }
   if (!found || found.status !== "ACTIVE") {
     const isRejectedGuest = Boolean(found && found.permissions && found.permissions.guestMeta && found.permissions.guestMeta.reviewStatus === "REJECTED");
     if (isRejectedGuest) {
@@ -5681,6 +5921,7 @@ function completeGoogleMatchedUserLogin_(ss, found, clientIp) {
     };
   }
   const sessionToken = createServerSession_(found);
+  markUserPresenceOnline_(found);
   if (!found.isHiddenBackup) {
     appendAuditLogRow_(ss, {
       username: found.id,
@@ -5914,6 +6155,7 @@ function handleAuthGoogleLogin_(payload) {
     });
 
     const sessionToken = createServerSession_(newGuest);
+    markUserPresenceOnline_(newGuest);
     return {
       status: "SUCCESS",
       sessionToken: sessionToken,
@@ -5931,6 +6173,15 @@ function handleAuthLogoutFast_(payload) {
   const sessionToken = String(p.sessionToken || "").trim();
   const cache = getScriptCacheSafe_();
   if (sessionToken && cache) {
+    try {
+      const rawSess = cache.get("SESS_" + sessionToken);
+      if (rawSess) {
+        const sessObj = JSON.parse(rawSess);
+        if (sessObj && sessObj.userId) {
+          clearUserPresence_(sessObj.userId);
+        }
+      }
+    } catch (e) {}
     try {
       cache.remove("SESS_" + sessionToken);
     } catch (e) {}
@@ -6120,14 +6371,23 @@ function handleStaffUpdateProfile_(ss, payload) {
         message: "Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động. Không thể tạm khóa tài khoản này."
       };
     }
-    target.status = nextStatus;
     if (nextStatus === "INACTIVE") {
-      target.suspendUntil = String(p.suspendUntil || "Cho đến khi mở lại").trim();
+      const normalizedUntil = normalizeSuspendUntilInput_(p.suspendUntil || "Cho đến khi mở lại");
+      const parsedUntilMs = parseSuspendUntilMs_(normalizedUntil);
+      if (parsedUntilMs !== null && parsedUntilMs <= Date.now()) {
+        return {
+          status: "INVALID_INPUT",
+          message: "Thời điểm tạm khóa phải lớn hơn thời gian hiện tại."
+        };
+      }
+      target.status = nextStatus;
+      target.suspendUntil = normalizedUntil;
       target.suspendReason = String(p.suspendReason || "Tạm khóa bởi Quản trị hệ thống").trim();
       // Khóa tài khoản -> tự động thu hồi toàn bộ thiết bị tin cậy & phiên làm việc
       target.trustedDevices = [];
       revokeAllServerSessionsForUser_(target.id);
     } else {
+      target.status = nextStatus;
       target.suspendUntil = "";
       target.suspendReason = "";
       const unlockPerms = normalizePermissionsBackend_(
