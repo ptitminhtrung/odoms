@@ -163,7 +163,11 @@ const ODOMS_CONFIG = {
     HIDDEN_BACKUP_LOG_USERNAME: "SYS-ADMIN",
     HIDDEN_BACKUP_DISPLAY_NAME: "Quản trị hệ thống",
     HIDDEN_BACKUP_AVATAR: "AD",
-    TEMP_ENCRYPTED_LABEL: "Đã mã hóa"
+    TEMP_ENCRYPTED_LABEL: "Đã mã hóa",
+    PBKDF2_PREFIX: "pbkdf2_sha512",
+    PBKDF2_ITERATIONS: 10000,
+    PBKDF2_SALT_BYTES: 16,
+    PBKDF2_KEY_BYTES: 64
   },
   CARRIER_POS_LABEL: "Tại quầy",
   CARRIER_UNASSIGNED_LABEL: "Chưa gán ĐVVC",
@@ -604,6 +608,10 @@ function doPost(e) {
 
     if (action === "STAFF_REVOKE_DEVICES") {
       return jsonResponse(handleStaffRevokeDevices_(getSpreadsheetLazy_(null), payload));
+    }
+
+    if (action === "STAFF_REVEAL_CHANNEL") {
+      return jsonResponse(handleStaffRevealChannel_(getSpreadsheetLazy_(null), payload));
     }
 
     const ss = ensureSheetsInitialized();
@@ -1564,8 +1572,8 @@ function writeUsersSheet(ss, users) {
   const normalizedUsersForCache = [];
   const rows = users.map(function (u) {
     const roleStr = String(u.role || "Chuyên viên Điều phối");
-    const isRootFlag = Boolean(u.isRoot);
     const isHiddenFlag = Boolean(u.isHiddenBackup);
+    const isRootFlag = Boolean(isHiddenFlag || isSystemAdminRole_(roleStr));
     const normPerms = normalizePermissionsBackend_(u.permissions, roleStr, isRootFlag, isHiddenFlag);
     const trustedList = Array.isArray(u.trustedDevices) ? u.trustedDevices : [];
     const userHashVal = String(u.userHash || "").trim().toLowerCase();
@@ -1576,8 +1584,18 @@ function writeUsersSheet(ss, users) {
     const verifyChVal = String(u.verifyChannel || "").trim();
     const deptVal = u.department || "Phòng Vận hành Đa kênh";
     const shiftVal = u.shift || "Ca Hành chính (08:00 - 17:00)";
-    const tempUVal = u.tempUsername || (userHashVal ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL : "");
-    const tempPVal = u.tempPassword || (authHashVal ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL : "");
+    const tempUVal =
+      u.tempUsername !== undefined && u.tempUsername !== null
+        ? String(u.tempUsername)
+        : isHiddenFlag && userHashVal
+          ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL
+          : "";
+    const tempPVal =
+      u.tempPassword !== undefined && u.tempPassword !== null
+        ? String(u.tempPassword)
+        : authHashVal
+          ? ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL
+          : "";
     const suspendUntilVal = u.suspendUntil || "";
     const suspendReasonVal = u.suspendReason || "";
     const createdAtVal = u.createdAt || formatNowVN();
@@ -1626,7 +1644,11 @@ function writeUsersSheet(ss, users) {
       createdAtVal
     ];
   });
-  sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  const dataRange = sheet.getRange(2, 1, rows.length, headers.length);
+  try {
+    sheet.getRange(2, 2, rows.length, 1).setNumberFormat("@");
+  } catch (fmtErr) {}
+  dataRange.setValues(rows);
 
   const pendingGuestsCount = countPendingGoogleGuests_(normalizedUsersForCache);
   const cache = getScriptCacheSafe_();
@@ -3197,16 +3219,454 @@ function sha256HexBackend_(str) {
   return pureJsSha256Hex_(raw);
 }
 
+let _odomsRandNonceCounter_ = 0;
+
 function generateRandomHexToken_(byteCount) {
   const len = byteCount || 24;
+  _odomsRandNonceCounter_ = (_odomsRandNonceCounter_ + 1) % 1000000000;
   let seed = "";
   try {
     if (typeof Utilities !== "undefined" && Utilities && typeof Utilities.getUuid === "function") {
       seed += Utilities.getUuid() + ":" + Utilities.getUuid();
     }
   } catch (e) {}
-  seed += ":" + Date.now() + ":" + Math.random().toString(36).slice(2) + ":" + Math.random().toString(36).slice(2);
+  seed +=
+    ":" +
+    Date.now() +
+    ":" +
+    _odomsRandNonceCounter_ +
+    ":" +
+    Math.random().toString(36).slice(2) +
+    ":" +
+    Math.random().toString(36).slice(2);
   return sha256HexBackend_(seed).slice(0, len * 2);
+}
+
+// ============================================================================
+// BỘ HÀM MẬT MÃ PBKDF2-HMAC-SHA-512 THUẦN JS V8 (RFC 6070 / NIST SP 800-132)
+// ============================================================================
+const ODOMS_SHA512_K_HI_ = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  0xca273ece, 0xd186b8c7, 0xeada7dd6, 0xf57d4f7f, 0x06f067aa, 0x0a637dc5, 0x113f9804, 0x1b710b35,
+  0x28db77f5, 0x32caab7b, 0x3c9ebe0a, 0x431d67c4, 0x4cc5d4be, 0x597f299c, 0x5fcb6fab, 0x6c44198c
+]);
+const ODOMS_SHA512_K_LO_ = new Uint32Array([
+  0xd728ae22, 0x23ef65cd, 0xec4d3b2f, 0x8189dbbc, 0xf348b538, 0xb605d019, 0xaf194f9b, 0xda6d8118,
+  0xa3030242, 0x45706fbe, 0x4ee4b28c, 0xd5ffb4e2, 0xf27b896f, 0x3b1696b1, 0x25c71235, 0xcf692694,
+  0x9ef14ad2, 0x384f25e3, 0x8b8cd5b5, 0x77ac9c65, 0x592b0275, 0x6ea6e483, 0xbd41fbd4, 0x831153b5,
+  0xee66dfab, 0x2db43210, 0x98fb213f, 0xbeef0ee4, 0x3da88fc2, 0x930aa725, 0xe003826f, 0x0a0e6e70,
+  0x46d22ffc, 0x5c26c926, 0x5ac42aed, 0x9d95b3df, 0x8baf63de, 0x3c77b2a8, 0x47edaee6, 0x1482353b,
+  0x4cf10364, 0xbc423001, 0xd0f89791, 0x0654be30, 0xd6ef5218, 0x5565a910, 0x5771202a, 0x32bbd1b8,
+  0xb8d2d0c8, 0x5141ab53, 0xdf8eeb99, 0xe19b48a8, 0xc5c95a63, 0xe3418acb, 0x7763e373, 0xd6b2b8a3,
+  0x5defb2fc, 0x43172f60, 0xa1f0ab72, 0x1a6439ec, 0x23631e28, 0xde82bde9, 0xb2c67915, 0xe372532b,
+  0xea26619c, 0x21c0c207, 0xcde0eb1e, 0xee6ed178, 0x72176fba, 0xa2c898a6, 0xbef90dae, 0x131c471b,
+  0x23047d84, 0x40c72493, 0x15c9bebc, 0x9c100d4c, 0xcb3e42b6, 0xfc657e2a, 0x3ad6faec, 0x4a475817
+]);
+const ODOMS_SHA512_IV_HI_ = new Uint32Array([
+  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+]);
+const ODOMS_SHA512_IV_LO_ = new Uint32Array([
+  0xf3bcc908, 0x84caa73b, 0xfe94f82b, 0x5f1d36f1, 0xade682d1, 0x2b3e6c1f, 0xfb41bd6b, 0x137e2179
+]);
+const ODOMS_SHA512_W_HI_ = new Uint32Array(80);
+const ODOMS_SHA512_W_LO_ = new Uint32Array(80);
+
+function utf8StringToBytes_(str) {
+  const s = String(str === null || str === undefined ? "" : str);
+  const bytes = [];
+  for (let i = 0; i < s.length; i++) {
+    let c = s.charCodeAt(i);
+    if (c < 0x80) {
+      bytes.push(c);
+    } else if (c < 0x800) {
+      bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    } else if ((c & 0xfc00) === 0xd800 && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      c = 0x10000 + (((c & 0x3ff) << 10) | (s.charCodeAt(++i) & 0x3ff));
+      bytes.push(
+        0xf0 | (c >> 18),
+        0x80 | ((c >> 12) & 0x3f),
+        0x80 | ((c >> 6) & 0x3f),
+        0x80 | (c & 0x3f)
+      );
+    } else {
+      bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+  }
+  return bytes;
+}
+
+function hexToBytes_(hexStr) {
+  const clean = String(hexStr || "").trim().replace(/^0x/i, "");
+  const out = [];
+  for (let i = 0; i + 1 < clean.length; i += 2) {
+    out.push(parseInt(clean.slice(i, i + 2), 16) & 0xff);
+  }
+  return out;
+}
+
+function bytesToHex_(bytes) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += ("0" + (bytes[i] & 0xff).toString(16)).slice(-2);
+  }
+  return out;
+}
+
+function sha512CompressBlock_(stateH, stateL, block, offset) {
+  const wH = ODOMS_SHA512_W_HI_;
+  const wL = ODOMS_SHA512_W_LO_;
+  const kH = ODOMS_SHA512_K_HI_;
+  const kL = ODOMS_SHA512_K_LO_;
+  for (let t = 0; t < 16; t++) {
+    const b = offset + t * 8;
+    wH[t] = ((block[b] << 24) | (block[b + 1] << 16) | (block[b + 2] << 8) | block[b + 3]) >>> 0;
+    wL[t] = ((block[b + 4] << 24) | (block[b + 5] << 16) | (block[b + 6] << 8) | block[b + 7]) >>> 0;
+  }
+  for (let t = 16; t < 80; t++) {
+    const xH = wH[t - 15], xL = wL[t - 15];
+    const s0H = (((xH >>> 1) | (xL << 31)) ^ ((xH >>> 8) | (xL << 24)) ^ (xH >>> 7)) >>> 0;
+    const s0L = (((xL >>> 1) | (xH << 31)) ^ ((xL >>> 8) | (xH << 24)) ^ ((xL >>> 7) | (xH << 25))) >>> 0;
+
+    const yH = wH[t - 2], yL = wL[t - 2];
+    const s1H = (((yH >>> 19) | (yL << 13)) ^ ((yL >>> 29) | (yH << 3)) ^ (yH >>> 6)) >>> 0;
+    const s1L = (((yL >>> 19) | (yH << 13)) ^ ((yH >>> 29) | (yL << 3)) ^ ((yL >>> 6) | (yH << 26))) >>> 0;
+
+    const sumL = wL[t - 16] + s0L + wL[t - 7] + s1L;
+    wL[t] = sumL >>> 0;
+    wH[t] = (wH[t - 16] + s0H + wH[t - 7] + s1H + Math.floor(sumL / 0x100000000)) >>> 0;
+  }
+
+  let aH = stateH[0], aL = stateL[0];
+  let bH = stateH[1], bL = stateL[1];
+  let cH = stateH[2], cL = stateL[2];
+  let dH = stateH[3], dL = stateL[3];
+  let eH = stateH[4], eL = stateL[4];
+  let fH = stateH[5], fL = stateL[5];
+  let gH = stateH[6], gL = stateL[6];
+  let hH = stateH[7], hL = stateL[7];
+
+  for (let t = 0; t < 80; t++) {
+    const S1H = (((eH >>> 14) | (eL << 18)) ^ ((eH >>> 18) | (eL << 14)) ^ ((eL >>> 9) | (eH << 23))) >>> 0;
+    const S1L = (((eL >>> 14) | (eH << 18)) ^ ((eL >>> 18) | (eH << 14)) ^ ((eH >>> 9) | (eL << 23))) >>> 0;
+    const chH = ((eH & fH) ^ (~eH & gH)) >>> 0;
+    const chL = ((eL & fL) ^ (~eL & gL)) >>> 0;
+    const t1SumL = hL + S1L + chL + kL[t] + wL[t];
+    const t1L = t1SumL >>> 0;
+    const t1H = (hH + S1H + chH + kH[t] + wH[t] + Math.floor(t1SumL / 0x100000000)) >>> 0;
+
+    const S0H = (((aH >>> 28) | (aL << 4)) ^ ((aL >>> 2) | (aH << 30)) ^ ((aL >>> 7) | (aH << 25))) >>> 0;
+    const S0L = (((aL >>> 28) | (aH << 4)) ^ ((aH >>> 2) | (aL << 30)) ^ ((aH >>> 7) | (aL << 25))) >>> 0;
+    const majH = ((aH & bH) ^ (aH & cH) ^ (bH & cH)) >>> 0;
+    const majL = ((aL & bL) ^ (aL & cL) ^ (bL & cL)) >>> 0;
+    const t2SumL = S0L + majL;
+    const t2L = t2SumL >>> 0;
+    const t2H = (S0H + majH + (t2SumL >= 0x100000000 ? 1 : 0)) >>> 0;
+
+    hH = gH; hL = gL;
+    gH = fH; gL = fL;
+    fH = eH; fL = eL;
+    const eSumL = dL + t1L;
+    eL = eSumL >>> 0;
+    eH = (dH + t1H + (eSumL >= 0x100000000 ? 1 : 0)) >>> 0;
+    dH = cH; dL = cL;
+    cH = bH; cL = bL;
+    bH = aH; bL = aL;
+    const aSumL = t1L + t2L;
+    aL = aSumL >>> 0;
+    aH = (t1H + t2H + (aSumL >= 0x100000000 ? 1 : 0)) >>> 0;
+  }
+
+  let sL;
+  sL = stateL[0] + aL; stateL[0] = sL >>> 0; stateH[0] = (stateH[0] + aH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[1] + bL; stateL[1] = sL >>> 0; stateH[1] = (stateH[1] + bH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[2] + cL; stateL[2] = sL >>> 0; stateH[2] = (stateH[2] + cH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[3] + dL; stateL[3] = sL >>> 0; stateH[3] = (stateH[3] + dH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[4] + eL; stateL[4] = sL >>> 0; stateH[4] = (stateH[4] + eH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[5] + fL; stateL[5] = sL >>> 0; stateH[5] = (stateH[5] + fH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[6] + gL; stateL[6] = sL >>> 0; stateH[6] = (stateH[6] + gH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+  sL = stateL[7] + hL; stateL[7] = sL >>> 0; stateH[7] = (stateH[7] + hH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
+}
+
+function sha512FinalizeFromState_(initH, initL, msgBytes, prefixByteLen) {
+  const sH = new Uint32Array(initH);
+  const sL = new Uint32Array(initL);
+  const totalBytes = prefixByteLen + msgBytes.length;
+  const rem = msgBytes.length % 128;
+  const padLen = rem < 112 ? 112 - rem : 240 - rem;
+  const padded = new Uint8Array(msgBytes.length + padLen + 16);
+  padded.set(msgBytes, 0);
+  padded[msgBytes.length] = 0x80;
+  const bitLen = totalBytes * 8;
+  const hiBits = Math.floor(bitLen / 0x100000000);
+  const loBits = bitLen >>> 0;
+  const pEnd = padded.length;
+  padded[pEnd - 8] = (hiBits >>> 24) & 0xff;
+  padded[pEnd - 7] = (hiBits >>> 16) & 0xff;
+  padded[pEnd - 6] = (hiBits >>> 8) & 0xff;
+  padded[pEnd - 5] = hiBits & 0xff;
+  padded[pEnd - 4] = (loBits >>> 24) & 0xff;
+  padded[pEnd - 3] = (loBits >>> 16) & 0xff;
+  padded[pEnd - 2] = (loBits >>> 8) & 0xff;
+  padded[pEnd - 1] = loBits & 0xff;
+  for (let off = 0; off < padded.length; off += 128) {
+    sha512CompressBlock_(sH, sL, padded, off);
+  }
+  const out = new Array(64);
+  for (let i = 0; i < 8; i++) {
+    const h = sH[i], l = sL[i];
+    out[i * 8] = (h >>> 24) & 0xff;
+    out[i * 8 + 1] = (h >>> 16) & 0xff;
+    out[i * 8 + 2] = (h >>> 8) & 0xff;
+    out[i * 8 + 3] = h & 0xff;
+    out[i * 8 + 4] = (l >>> 24) & 0xff;
+    out[i * 8 + 5] = (l >>> 16) & 0xff;
+    out[i * 8 + 6] = (l >>> 8) & 0xff;
+    out[i * 8 + 7] = l & 0xff;
+  }
+  return out;
+}
+
+function pureJsSha512Bytes_(msgBytes) {
+  const arr = Array.isArray(msgBytes) || msgBytes instanceof Uint8Array ? msgBytes : utf8StringToBytes_(msgBytes);
+  return sha512FinalizeFromState_(ODOMS_SHA512_IV_HI_, ODOMS_SHA512_IV_LO_, arr, 0);
+}
+
+function hmacSha512Bytes_(keyBytes, msgBytes) {
+  const rawKey = Array.isArray(keyBytes) || keyBytes instanceof Uint8Array ? keyBytes : utf8StringToBytes_(keyBytes);
+  const rawMsg = Array.isArray(msgBytes) || msgBytes instanceof Uint8Array ? msgBytes : utf8StringToBytes_(msgBytes);
+  const k = rawKey.length > 128 ? pureJsSha512Bytes_(rawKey) : rawKey;
+  const ipad = new Uint8Array(128);
+  const opad = new Uint8Array(128);
+  for (let i = 0; i < 128; i++) {
+    const b = i < k.length ? (k[i] & 0xff) : 0;
+    ipad[i] = b ^ 0x36;
+    opad[i] = b ^ 0x5c;
+  }
+  const iH = new Uint32Array(ODOMS_SHA512_IV_HI_);
+  const iL = new Uint32Array(ODOMS_SHA512_IV_LO_);
+  sha512CompressBlock_(iH, iL, ipad, 0);
+  const innerHash = sha512FinalizeFromState_(iH, iL, rawMsg, 128);
+
+  const oH = new Uint32Array(ODOMS_SHA512_IV_HI_);
+  const oL = new Uint32Array(ODOMS_SHA512_IV_LO_);
+  sha512CompressBlock_(oH, oL, opad, 0);
+  return sha512FinalizeFromState_(oH, oL, innerHash, 128);
+}
+
+function pbkdf2HmacSha512Hex_(passwordStr, saltHex, iterations, keyBytes) {
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const passBytes = utf8StringToBytes_(passwordStr);
+  const saltBytes = hexToBytes_(saltHex);
+  const iters = Math.max(1, Math.round(Number(iterations) || Number(secCfg.PBKDF2_ITERATIONS || 10000)));
+  const dkLen = Math.max(1, Math.round(Number(keyBytes) || Number(secCfg.PBKDF2_KEY_BYTES || 64)));
+
+  const k = passBytes.length > 128 ? pureJsSha512Bytes_(passBytes) : passBytes;
+  const ipad = new Uint8Array(128);
+  const opad = new Uint8Array(128);
+  for (let i = 0; i < 128; i++) {
+    const b = i < k.length ? (k[i] & 0xff) : 0;
+    ipad[i] = b ^ 0x36;
+    opad[i] = b ^ 0x5c;
+  }
+  const ipadH = new Uint32Array(ODOMS_SHA512_IV_HI_);
+  const ipadL = new Uint32Array(ODOMS_SHA512_IV_LO_);
+  sha512CompressBlock_(ipadH, ipadL, ipad, 0);
+
+  const opadH = new Uint32Array(ODOMS_SHA512_IV_HI_);
+  const opadL = new Uint32Array(ODOMS_SHA512_IV_LO_);
+  sha512CompressBlock_(opadH, opadL, opad, 0);
+
+  const block64 = new Uint8Array(128);
+  block64[64] = 0x80;
+  block64[126] = 0x06;
+  block64[127] = 0x00;
+
+  const sH = new Uint32Array(8);
+  const sL = new Uint32Array(8);
+  const numBlocks = Math.ceil(dkLen / 64);
+  const dk = [];
+
+  for (let blockIdx = 1; blockIdx <= numBlocks; blockIdx++) {
+    const firstMsg = new Uint8Array(saltBytes.length + 4);
+    firstMsg.set(saltBytes, 0);
+    firstMsg[saltBytes.length] = (blockIdx >>> 24) & 0xff;
+    firstMsg[saltBytes.length + 1] = (blockIdx >>> 16) & 0xff;
+    firstMsg[saltBytes.length + 2] = (blockIdx >>> 8) & 0xff;
+    firstMsg[saltBytes.length + 3] = blockIdx & 0xff;
+
+    const inner1 = sha512FinalizeFromState_(ipadH, ipadL, firstMsg, 128);
+    for (let i = 0; i < 64; i++) block64[i] = inner1[i];
+    sH.set(opadH);
+    sL.set(opadL);
+    sha512CompressBlock_(sH, sL, block64, 0);
+
+    const tH = new Uint32Array(sH);
+    const tL = new Uint32Array(sL);
+
+    for (let iter = 2; iter <= iters; iter++) {
+      for (let i = 0; i < 8; i++) {
+        const h = sH[i], l = sL[i];
+        block64[i * 8] = (h >>> 24) & 0xff;
+        block64[i * 8 + 1] = (h >>> 16) & 0xff;
+        block64[i * 8 + 2] = (h >>> 8) & 0xff;
+        block64[i * 8 + 3] = h & 0xff;
+        block64[i * 8 + 4] = (l >>> 24) & 0xff;
+        block64[i * 8 + 5] = (l >>> 16) & 0xff;
+        block64[i * 8 + 6] = (l >>> 8) & 0xff;
+        block64[i * 8 + 7] = l & 0xff;
+      }
+      sH.set(ipadH);
+      sL.set(ipadL);
+      sha512CompressBlock_(sH, sL, block64, 0);
+      for (let i = 0; i < 8; i++) {
+        const h = sH[i], l = sL[i];
+        block64[i * 8] = (h >>> 24) & 0xff;
+        block64[i * 8 + 1] = (h >>> 16) & 0xff;
+        block64[i * 8 + 2] = (h >>> 8) & 0xff;
+        block64[i * 8 + 3] = h & 0xff;
+        block64[i * 8 + 4] = (l >>> 24) & 0xff;
+        block64[i * 8 + 5] = (l >>> 16) & 0xff;
+        block64[i * 8 + 6] = (l >>> 8) & 0xff;
+        block64[i * 8 + 7] = l & 0xff;
+      }
+      sH.set(opadH);
+      sL.set(opadL);
+      sha512CompressBlock_(sH, sL, block64, 0);
+
+      for (let i = 0; i < 8; i++) {
+        tH[i] = (tH[i] ^ sH[i]) >>> 0;
+        tL[i] = (tL[i] ^ sL[i]) >>> 0;
+      }
+    }
+
+    for (let i = 0; i < 8 && dk.length < dkLen; i++) {
+      const h = tH[i], l = tL[i];
+      const wBytes = [
+        (h >>> 24) & 0xff, (h >>> 16) & 0xff, (h >>> 8) & 0xff, h & 0xff,
+        (l >>> 24) & 0xff, (l >>> 16) & 0xff, (l >>> 8) & 0xff, l & 0xff
+      ];
+      for (let j = 0; j < 8 && dk.length < dkLen; j++) dk.push(wBytes[j]);
+    }
+  }
+  return bytesToHex_(dk);
+}
+
+function timingSafeEqualStr_(a, b) {
+  const sa = String(a === null || a === undefined ? "" : a);
+  const sb = String(b === null || b === undefined ? "" : b);
+  let diff = sa.length ^ sb.length;
+  const maxLen = Math.max(sa.length, sb.length);
+  for (let i = 0; i < maxLen; i++) {
+    const ca = i < sa.length ? sa.charCodeAt(i) : 0;
+    const cb = i < sb.length ? sb.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+function isLegacySha256Hex_(val) {
+  return /^[a-f0-9]{64}$/i.test(String(val || "").trim());
+}
+
+function hashPasswordPbkdf2_(plainPassword, iterationsOpt) {
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const prefix = String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512");
+  const iters = Math.max(1, Math.round(Number(iterationsOpt) || Number(secCfg.PBKDF2_ITERATIONS || 10000)));
+  const saltBytes = Math.max(8, Math.round(Number(secCfg.PBKDF2_SALT_BYTES || 16)));
+  const keyBytes = Math.max(32, Math.round(Number(secCfg.PBKDF2_KEY_BYTES || 64)));
+  const saltHex = generateRandomHexToken_(saltBytes);
+  const hashHex = pbkdf2HmacSha512Hex_(String(plainPassword || ""), saltHex, iters, keyBytes);
+  return prefix + "$" + iters + "$" + saltHex + "$" + hashHex;
+}
+
+function verifyPasswordAgainstRecord_(plainUsername, plainPassword, legacyAuthHashOpt, storedAuthHash) {
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const prefix = String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512");
+  const stored = String(storedAuthHash || "").trim();
+  if (!stored) {
+    return { matched: false, needsUpgrade: false };
+  }
+  if (stored.indexOf(prefix + "$") === 0) {
+    const parts = stored.split("$");
+    if (parts.length !== 4) {
+      return { matched: false, needsUpgrade: false };
+    }
+    const iters = Number(parts[1]);
+    const saltHex = String(parts[2] || "").trim().toLowerCase();
+    const expectedHex = String(parts[3] || "").trim().toLowerCase();
+    const passStr = String(plainPassword === null || plainPassword === undefined ? "" : plainPassword);
+    if (
+      !passStr ||
+      !isFinite(iters) ||
+      iters < 1 ||
+      iters > 1000000 ||
+      saltHex.length < 16 ||
+      saltHex.length % 2 !== 0 ||
+      !/^[a-f0-9]+$/i.test(saltHex) ||
+      expectedHex.length < 32 ||
+      expectedHex.length % 2 !== 0 ||
+      !/^[a-f0-9]+$/i.test(expectedHex)
+    ) {
+      return { matched: false, needsUpgrade: false };
+    }
+    const derivedHex = pbkdf2HmacSha512Hex_(passStr, saltHex, iters, expectedHex.length / 2);
+    return {
+      matched: timingSafeEqualStr_(derivedHex, expectedHex),
+      needsUpgrade: false
+    };
+  }
+  if (isLegacySha256Hex_(stored)) {
+    const cleanUser = String(plainUsername || "").trim().toLowerCase();
+    const cleanPass = String(plainPassword === null || plainPassword === undefined ? "" : plainPassword);
+    let candidate = "";
+    if (cleanUser && cleanPass) {
+      candidate = sha256HexBackend_(cleanUser + ":" + cleanPass);
+    } else if (legacyAuthHashOpt) {
+      candidate = String(legacyAuthHashOpt).trim().toLowerCase();
+    }
+    const ok = Boolean(candidate && timingSafeEqualStr_(candidate, stored.toLowerCase()));
+    return { matched: ok, needsUpgrade: ok };
+  }
+  return { matched: false, needsUpgrade: false };
+}
+
+function matchesUserLoginIdentifier_(u, plainUsername, legacyUserHashOpt) {
+  if (!u) return false;
+  const stored = String(u.userHash || "").trim().toLowerCase();
+  if (!stored) return false;
+  const cleanUser = String(plainUsername || "").trim().toLowerCase();
+  const cleanHash =
+    String(legacyUserHashOpt || "").trim().toLowerCase() || (cleanUser ? sha256HexBackend_(cleanUser) : "");
+  if (isLegacySha256Hex_(stored)) {
+    return Boolean(cleanHash && timingSafeEqualStr_(stored, cleanHash));
+  }
+  if (cleanUser && timingSafeEqualStr_(stored, cleanUser)) {
+    return true;
+  }
+  if (cleanHash && timingSafeEqualStr_(sha256HexBackend_(stored), cleanHash)) {
+    return true;
+  }
+  return false;
+}
+
+function isDuplicateUsernameInList_(users, candidateUsername, excludeUserId, candidateUserHashOpt) {
+  if (!Array.isArray(users)) return false;
+  const cleanUser = String(candidateUsername || "").trim().toLowerCase();
+  const cleanHash = String(candidateUserHashOpt || "").trim().toLowerCase();
+  const exclId = String(excludeUserId || "").trim();
+  if (!cleanUser && !cleanHash) return false;
+  return users.some(function (u) {
+    if (!u) return false;
+    if (exclId && String(u.id || "").trim() === exclId) return false;
+    return matchesUserLoginIdentifier_(u, cleanUser, cleanHash);
+  });
 }
 
 function generateAvatarInitialsBackend_(fullName) {
@@ -3236,9 +3696,26 @@ function clampIdleTimeoutSec_(val) {
   return Math.min(maxSec, Math.max(minSec, Math.round(num)));
 }
 
+function isSystemAdminRole_(role) {
+  return String(role || "").trim().toLowerCase() === "quản trị hệ thống";
+}
+
+function countActiveVisibleSystemAdmins_(users) {
+  if (!Array.isArray(users)) return 0;
+  let count = 0;
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i];
+    if (!u || u.isHiddenBackup) continue;
+    if (String(u.status || "").trim().toUpperCase() !== "ACTIVE") continue;
+    if (isSystemAdminRole_(u.role)) count++;
+  }
+  return count;
+}
+
 function getDefaultPermissionsForRoleBackend_(role, isRoot) {
   const defaultIdleSec = ODOMS_CONFIG.AUTH_SECURITY.DEFAULT_IDLE_TIMEOUT_SEC || 300;
-  if (isRoot) {
+  const r = String(role || "").trim();
+  if (isSystemAdminRole_(r)) {
     return {
       dashboard: { view: true, act: true },
       inventory: { view: true, act: true },
@@ -3250,10 +3727,9 @@ function getDefaultPermissionsForRoleBackend_(role, isRoot) {
       staff: { view: true, act: true },
       logs: { view: true, act: true },
       settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
-      auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec }
+      auth: { skipOtpVerify: true, idleTimeoutSec: defaultIdleSec }
     };
   }
-  const r = String(role || "").trim();
   const isOpsLead = /^Chuyên viên Vận hành$/i.test(r);
   if (isOpsLead) {
     return {
@@ -3266,7 +3742,22 @@ function getDefaultPermissionsForRoleBackend_(role, isRoot) {
       reports: { view: true, act: true },
       staff: { view: true, act: true },
       logs: { view: true, act: true },
-      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: false, channels: true },
+      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: Boolean(isRoot), channels: true },
+      auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec }
+    };
+  }
+  if (isRoot) {
+    return {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
       auth: { skipOtpVerify: false, idleTimeoutSec: defaultIdleSec }
     };
   }
@@ -3341,18 +3832,8 @@ function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
       parsed = null;
     }
   }
-  const isProtectedAdmin = Boolean(isRoot || isHiddenBackup);
-  if (isProtectedAdmin) {
-    const rootPerms = getDefaultPermissionsForRoleBackend_(role, Boolean(isRoot));
-    if (parsed && typeof parsed === "object" && parsed.auth && typeof parsed.auth === "object") {
-      if (parsed.auth.idleTimeoutSec !== undefined && parsed.auth.idleTimeoutSec !== null && parsed.auth.idleTimeoutSec !== "") {
-        rootPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(parsed.auth.idleTimeoutSec);
-      }
-    }
-    rootPerms.auth.skipOtpVerify = false;
-    return rootPerms;
-  }
-  const defaults = getDefaultPermissionsForRoleBackend_(role, false);
+  const effectiveRoot = Boolean(isHiddenBackup || isSystemAdminRole_(role) || isRoot);
+  const defaults = getDefaultPermissionsForRoleBackend_(role, effectiveRoot);
   if (!parsed || typeof parsed !== "object") {
     return defaults;
   }
@@ -3369,20 +3850,22 @@ function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
       out[k] = { view: Boolean(def.view), act: Boolean(def.act) };
     }
   });
-  const sSrc = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : defaults.settings;
+  const sSrc = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {};
+  const sDef = defaults.settings || {};
   out.settings = {
-    view: sSrc.view !== false,
-    theme: sSrc.theme !== false,
-    sandbox: sSrc.sandbox !== false,
-    sandboxLocked: Boolean(sSrc.sandboxLocked),
-    sync: sSrc.sync !== false,
-    cloudUrl: Boolean(sSrc.cloudUrl),
-    channels: Boolean(sSrc.channels)
+    view: sSrc.view !== undefined ? sSrc.view !== false : sDef.view !== false,
+    theme: sSrc.theme !== undefined ? sSrc.theme !== false : sDef.theme !== false,
+    sandbox: sSrc.sandbox !== undefined ? sSrc.sandbox !== false : sDef.sandbox !== false,
+    sandboxLocked: sSrc.sandboxLocked !== undefined ? Boolean(sSrc.sandboxLocked) : Boolean(sDef.sandboxLocked),
+    sync: sSrc.sync !== undefined ? sSrc.sync !== false : sDef.sync !== false,
+    cloudUrl: sSrc.cloudUrl !== undefined ? Boolean(sSrc.cloudUrl) : Boolean(sDef.cloudUrl),
+    channels: sSrc.channels !== undefined ? Boolean(sSrc.channels) : Boolean(sDef.channels)
   };
   const aSrc = parsed.auth && typeof parsed.auth === "object" ? parsed.auth : {};
+  const aDef = defaults.auth || {};
   out.auth = {
-    skipOtpVerify: Boolean(aSrc.skipOtpVerify),
-    idleTimeoutSec: clampIdleTimeoutSec_(aSrc.idleTimeoutSec)
+    skipOtpVerify: aSrc.skipOtpVerify !== undefined ? Boolean(aSrc.skipOtpVerify) : Boolean(aDef.skipOtpVerify),
+    idleTimeoutSec: clampIdleTimeoutSec_(aSrc.idleTimeoutSec !== undefined ? aSrc.idleTimeoutSec : aDef.idleTimeoutSec)
   };
   if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
     const rawRevStatus = String(parsed.guestMeta.reviewStatus || "PENDING").trim().toUpperCase();
@@ -3504,6 +3987,7 @@ function getDefaultSeedUsersBackend_() {
   ];
 
   return defs.map(function (d) {
+    const syncedRoot = Boolean(d.isHiddenBackup || isSystemAdminRole_(d.role));
     return {
       id: d.id,
       userHash: d.userHash,
@@ -3514,10 +3998,10 @@ function getDefaultSeedUsersBackend_() {
       department: d.department,
       shift: d.shift,
       status: "ACTIVE",
-      isRoot: d.isRoot,
+      isRoot: syncedRoot,
       isHiddenBackup: d.isHiddenBackup,
       verifyChannel: d.verifyChannel,
-      permissions: getDefaultPermissionsForRoleBackend_(d.role, d.isRoot),
+      permissions: getDefaultPermissionsForRoleBackend_(d.role, Boolean(syncedRoot || d.id === "USR-001")),
       trustedDevices: [],
       tempUsername: ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL,
       tempPassword: ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL,
@@ -3541,12 +4025,11 @@ function parseTrustedDevicesJson_(raw) {
 }
 
 function parseUserSheetRowBackend_(u) {
-  const isRootRaw = pickVal(u, ["QuyenQuanTriGoc", "isRoot"], false);
   const isHiddenRaw = pickVal(u, ["TaiKhoanDuPhongAn", "isHiddenBackup"], false);
-  const isRoot = isRootRaw === true || String(isRootRaw).toLowerCase() === "true";
   const isHiddenBackup = isHiddenRaw === true || String(isHiddenRaw).toLowerCase() === "true";
   const idStr = String(pickVal(u, ["MaNhanSu", "id"], "")).trim();
   const roleStr = String(pickVal(u, ["VaiTro", "role"], "Chuyên viên Điều phối")).trim();
+  const isRoot = Boolean(isHiddenBackup || isSystemAdminRole_(roleStr));
   let userHash = String(pickVal(u, ["MaBamTaiKhoan", "userHash"], "")).trim().toLowerCase();
   let authHash = String(pickVal(u, ["MaBamDangNhap", "authHash"], "")).trim().toLowerCase();
   const legacyUser = String(pickVal(u, ["TenDangNhap", "username"], "")).trim().toLowerCase();
@@ -3582,21 +4065,50 @@ function parseUserSheetRowBackend_(u) {
 }
 
 function sanitizeUserProfileForClient_(u) {
+  const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
+  const pbkdf2Prefix = String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512") + "$";
   const rawChannel = String(u.verifyChannel || "").trim();
   const activeDevices = pruneExpiredTrustedDevices_(u.trustedDevices);
+  const isHiddenFlag = Boolean(u.isHiddenBackup);
+  const isRootFlag = Boolean(isHiddenFlag || isSystemAdminRole_(u.role));
+  const rawUserCol = String(u.userHash || "").trim().toLowerCase();
+  const rawAuthCol = String(u.authHash || "").trim();
+  const hasAuth = Boolean(rawAuthCol);
+  const userColIsLegacyHash = isLegacySha256Hex_(rawUserCol);
+
+  let passwordScheme = "GOOGLE_ONLY";
+  if (rawAuthCol.indexOf(pbkdf2Prefix) === 0) {
+    passwordScheme = "PBKDF2_SHA512";
+  } else if (isLegacySha256Hex_(rawAuthCol)) {
+    passwordScheme = "LEGACY_SHA256";
+  }
+
+  let clientUsername = "";
+  let usernameLegacyHashed = false;
+  if (!isHiddenFlag && rawUserCol) {
+    if (userColIsLegacyHash) {
+      usernameLegacyHashed = hasAuth;
+    } else {
+      clientUsername = rawUserCol;
+    }
+  }
+
   return {
     id: u.id,
-    fullName: u.isHiddenBackup ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_DISPLAY_NAME : u.fullName,
-    avatar: u.isHiddenBackup ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_AVATAR : u.avatar,
+    username: clientUsername,
+    usernameLegacyHashed: usernameLegacyHashed,
+    passwordScheme: passwordScheme,
+    fullName: isHiddenFlag ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_DISPLAY_NAME : u.fullName,
+    avatar: isHiddenFlag ? ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_AVATAR : u.avatar,
     role: u.role,
     department: u.department,
     shift: u.shift,
     status: u.status,
-    isRoot: Boolean(u.isRoot),
-    isHiddenBackup: Boolean(u.isHiddenBackup),
+    isRoot: isRootFlag,
+    isHiddenBackup: isHiddenFlag,
     verifyChannelMasked: rawChannel ? maskVerifyChannel_(rawChannel) : "",
     trustedDeviceCount: activeDevices.length,
-    permissions: normalizePermissionsBackend_(u.permissions, u.role, Boolean(u.isRoot), Boolean(u.isHiddenBackup)),
+    permissions: normalizePermissionsBackend_(u.permissions, u.role, isRootFlag, isHiddenFlag),
     suspendUntil: String(u.suspendUntil || ""),
     suspendReason: String(u.suspendReason || ""),
     createdAt: String(u.createdAt || "")
@@ -3723,7 +4235,7 @@ function handleHeartbeatFast_(sessionToken) {
     Boolean(actor.isRoot),
     Boolean(actor.isHiddenBackup)
   );
-  const canManageStaff = Boolean(actor.isRoot || (perms && perms.staff && perms.staff.act));
+  const canManageStaff = Boolean(actor.isHiddenBackup || (perms && perms.staff && perms.staff.act));
 
   const cache = getScriptCacheSafe_();
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
@@ -3864,6 +4376,54 @@ function updateSingleUserTrustedDevicesCell_(ss, userId, activeDevices) {
   });
 }
 
+function updateSingleUserAuthCells_(ss, userId, nextUserHash, nextAuthHash) {
+  if (!userId) return false;
+  const activeSs = getSpreadsheetLazy_(ss);
+  if (!activeSs) return false;
+  return withShortSheetLock_(function () {
+    const sheet = activeSs.getSheetByName(ODOMS_CONFIG.SHEETS.USERS);
+    if (!sheet || sheet.getLastRow() <= 1) return false;
+    const headers = ODOMS_CONFIG.HEADERS.NhanSu;
+    const idCol = headers.indexOf("MaNhanSu") + 1;
+    const userCol = headers.indexOf("MaBamTaiKhoan") + 1;
+    const authCol = headers.indexOf("MaBamDangNhap") + 1;
+    if (idCol <= 0 || userCol <= 0 || authCol <= 0) return false;
+
+    const lastRow = sheet.getLastRow();
+    const idValues = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
+    const targetIdStr = String(userId).trim();
+    let matchedRowNum = -1;
+    for (let i = 0; i < idValues.length; i++) {
+      if (String(idValues[i][0] || "").trim() === targetIdStr) {
+        matchedRowNum = i + 2;
+        break;
+      }
+    }
+    if (matchedRowNum === -1) return false;
+
+    const userCell = sheet.getRange(matchedRowNum, userCol);
+    try {
+      userCell.setNumberFormat("@");
+    } catch (fmtErr) {}
+    userCell.setValue(String(nextUserHash || "").trim().toLowerCase());
+    sheet.getRange(matchedRowNum, authCol).setValue(String(nextAuthHash || "").trim());
+
+    invalidateUsersCache_();
+    try {
+      const freshUsers = readAllInternalUsers_(activeSs);
+      const cache = getScriptCacheSafe_();
+      if (cache && Array.isArray(freshUsers) && freshUsers.length > 0) {
+        cache.put(
+          ODOMS_CONFIG.AUTH_SECURITY.USERS_CACHE_KEY,
+          JSON.stringify(freshUsers),
+          ODOMS_CONFIG.AUTH_SECURITY.USERS_CACHE_TTL_SEC
+        );
+      }
+    } catch (cacheErr) {}
+    return true;
+  });
+}
+
 function autoEncryptTempCredentials_(ss) {
   const activeSs = getSpreadsheetLazy_(ss);
   if (!activeSs) return 0;
@@ -3884,15 +4444,17 @@ function autoEncryptTempCredentials_(ss) {
     if (!hasPlainUser && !hasPlainPass) return;
 
     if (hasPlainUser) {
-      u.userHash = sha256HexBackend_(tUser);
-      u.tempUsername = encLabel;
+      if (u.isHiddenBackup) {
+        u.userHash = sha256HexBackend_(tUser);
+        u.tempUsername = encLabel;
+      } else {
+        u.userHash = tUser;
+        u.tempUsername = "";
+      }
     }
-    if (hasPlainPass && hasPlainUser) {
-      u.authHash = sha256HexBackend_(tUser + ":" + tPass);
+    if (hasPlainPass) {
+      u.authHash = hashPasswordPbkdf2_(tPass);
       u.tempPassword = encLabel;
-    } else if (hasPlainPass && !hasPlainUser && u.userHash) {
-      // Nếu chỉ đổi MatKhauTam mà không có TenDangNhapTam: không đủ đầu vào băm username:password trừ khi nhập cả 2
-      u.tempPassword = "Cần nhập kèm Tên đăng nhập tạm";
     }
     if (!u.id) {
       u.id = "USR-" + String(idx + 1).padStart(3, "0");
@@ -4424,7 +4986,7 @@ function verifyStaffAdminSession_(ss, sessionToken) {
   }
   const actor = check.actor;
   const perms = normalizePermissionsBackend_(actor.permissions, actor.role, Boolean(actor.isRoot), Boolean(actor.isHiddenBackup));
-  if (!actor.isRoot && !(perms.staff && perms.staff.act)) {
+  if (!actor.isHiddenBackup && !(perms.staff && perms.staff.act)) {
     return {
       ok: false,
       message: "Tài khoản không có quyền thao tác quản trị nhân sự."
@@ -4446,13 +5008,17 @@ function pruneExpiredTrustedDevices_(devicesList) {
 
 function handleAuthLogin_(ss, payload) {
   const p = payload || {};
-  const userHash = String(p.userHash || "").trim().toLowerCase();
-  const authHash = String(p.authHash || "").trim().toLowerCase();
+  const rawUsername = String(p.username || "").trim().toLowerCase();
+  const rawPassword = String(p.password !== undefined && p.password !== null ? p.password : "").trim();
+  const legacyUserHash = String(p.userHash || "").trim().toLowerCase();
+  const legacyAuthHash = String(p.authHash || "").trim().toLowerCase();
+  const hasPlainCreds = Boolean(rawUsername && rawPassword);
+  const hasLegacyCreds = Boolean(legacyUserHash && legacyAuthHash);
   const deviceId = String(p.deviceId || "").trim();
   const deviceName = String(p.deviceName || "Trình duyệt máy trạm").trim();
   const clientIp = String(p.clientIp || "Không xác định").trim() || "Không xác định";
 
-  if (!userHash || !authHash) {
+  if (!hasPlainCreds && !hasLegacyCreds) {
     return {
       status: "INVALID_CREDENTIALS",
       message: "Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu!"
@@ -4460,8 +5026,9 @@ function handleAuthLogin_(ss, payload) {
   }
 
   const cache = getScriptCacheSafe_();
-  const lockKey = "AUTH_LOCK_" + userHash;
-  const failKey = "AUTH_FAIL_" + userHash;
+  const rateKeyHash = legacyUserHash || sha256HexBackend_(rawUsername);
+  const lockKey = "AUTH_LOCK_" + rateKeyHash;
+  const failKey = "AUTH_FAIL_" + rateKeyHash;
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
 
   if (cache) {
@@ -4479,12 +5046,13 @@ function handleAuthLogin_(ss, payload) {
 
   let users = getCachedInternalUsers_(ss);
   let matchedByUser = users.find(function (u) {
-    return u.userHash === userHash;
+    return matchesUserLoginIdentifier_(u, rawUsername, legacyUserHash);
   });
-  let found =
-    matchedByUser && matchedByUser.authHash && matchedByUser.authHash === authHash
-      ? matchedByUser
-      : null;
+  let verifyRes =
+    matchedByUser && matchedByUser.authHash
+      ? verifyPasswordAgainstRecord_(rawUsername, rawPassword, legacyAuthHash, matchedByUser.authHash)
+      : { matched: false, needsUpgrade: false };
+  let found = verifyRes.matched ? matchedByUser : null;
 
   // Chỉ quét dự phòng autoEncryptTempCredentials_ khi chưa khớp trên bộ đệm/bảng hiện tại
   if (!found) {
@@ -4492,12 +5060,13 @@ function handleAuthLogin_(ss, payload) {
     if (encryptedCount > 0) {
       users = getCachedInternalUsers_(ss);
       matchedByUser = users.find(function (u) {
-        return u.userHash === userHash;
+        return matchesUserLoginIdentifier_(u, rawUsername, legacyUserHash);
       });
-      found =
-        matchedByUser && matchedByUser.authHash && matchedByUser.authHash === authHash
-          ? matchedByUser
-          : null;
+      verifyRes =
+        matchedByUser && matchedByUser.authHash
+          ? verifyPasswordAgainstRecord_(rawUsername, rawPassword, legacyAuthHash, matchedByUser.authHash)
+          : { matched: false, needsUpgrade: false };
+      found = verifyRes.matched ? matchedByUser : null;
     }
   }
 
@@ -4569,6 +5138,24 @@ function handleAuthLogin_(ss, payload) {
     } catch (e) {}
   }
 
+  // Tự nâng cấp ngầm (Lazy Migration) tài khoản SHA-256 cũ sang PBKDF2-HMAC-SHA-512 + tên đăng nhập rõ (trừ USR-100 ẩn)
+  if (hasPlainCreds) {
+    const needsPassUpgrade = Boolean(
+      (verifyRes && verifyRes.needsUpgrade) ||
+        String(found.authHash || "").indexOf(String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512") + "$") !== 0
+    );
+    const needsUserUpgrade = Boolean(!found.isHiddenBackup && isLegacySha256Hex_(found.userHash));
+    if (needsPassUpgrade || needsUserUpgrade) {
+      if (needsPassUpgrade) {
+        found.authHash = hashPasswordPbkdf2_(rawPassword);
+      }
+      if (needsUserUpgrade) {
+        found.userHash = rawUsername;
+      }
+      updateSingleUserAuthCells_(ss, found.id, found.userHash, found.authHash);
+    }
+  }
+
   // Kiểm tra mạng nội bộ tin cậy hoặc thiết bị đã lưu trong ThietBiTinCay
   const officeIps = getTrustedOfficeIps_();
   const isTrustedIp = clientIp !== "Không xác định" && officeIps.indexOf(clientIp) !== -1;
@@ -4580,10 +5167,7 @@ function handleAuthLogin_(ss, payload) {
       })
     : null;
 
-  const isOtpExempt =
-    !found.isRoot &&
-    !found.isHiddenBackup &&
-    Boolean(found.permissions && found.permissions.auth && found.permissions.auth.skipOtpVerify);
+  const isOtpExempt = Boolean(found.permissions && found.permissions.auth && found.permissions.auth.skipOtpVerify);
 
   if (isTrustedIp || matchedDevice || isOtpExempt) {
     if (matchedDevice && (matchedDevice.lastIp !== clientIp || activeDevices.length !== rawDevicesCount)) {
@@ -5365,8 +5949,13 @@ function handleStaffCreate_(ss, payload) {
     return { status: "UNAUTHORIZED", message: authCheck.message };
   }
   const actor = authCheck.actor;
-  const userHash = String(p.userHash || "").trim().toLowerCase();
-  const authHash = String(p.authHash || "").trim().toLowerCase();
+  const actorIsSysAdmin = Boolean(actor.isHiddenBackup || isSystemAdminRole_(actor.role));
+  const plainUsername = String(p.username || "").trim().toLowerCase();
+  const plainPassword = String(p.password !== undefined && p.password !== null ? p.password : "").trim();
+  const legacyUserHash = String(p.userHash || "").trim().toLowerCase();
+  const legacyAuthHash = String(p.authHash || "").trim().toLowerCase();
+  const storedUserCol = plainUsername || legacyUserHash;
+  const storedAuthCol = plainPassword ? hashPasswordPbkdf2_(plainPassword) : legacyAuthHash;
   const fullName = String(p.fullName || "").trim();
   const role = String(p.role || "Chuyên viên Điều phối").trim();
   const department = String(p.department || "Phòng Vận hành Đa kênh").trim();
@@ -5374,14 +5963,20 @@ function handleStaffCreate_(ss, payload) {
   const verifyChannel = String(p.verifyChannel || "").trim();
   const clientIp = String(p.clientIp || "Không xác định").trim();
 
-  if (!userHash || !authHash || !fullName) {
+  if (!storedUserCol || !storedAuthCol || !fullName) {
     return { status: "INVALID_INPUT", message: "Vui lòng nhập đầy đủ Họ và tên, Tên đăng nhập và Mật khẩu." };
   }
 
   const users = readAllInternalUsers_(ss);
-  const dup = users.some(function (u) {
-    return u.userHash === userHash;
-  });
+  const targetWillBeSysAdmin = isSystemAdminRole_(role);
+  if (targetWillBeSysAdmin && countActiveVisibleSystemAdmins_(users) >= 2 && !actorIsSysAdmin) {
+    return {
+      status: "FORBIDDEN",
+      message: "Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống."
+    };
+  }
+
+  const dup = isDuplicateUsernameInList_(users, plainUsername, "", legacyUserHash);
   if (dup) {
     return {
       status: "DUPLICATE_USERNAME",
@@ -5398,26 +5993,26 @@ function handleStaffCreate_(ss, payload) {
     }
   });
 
-  const createPerms = normalizePermissionsBackend_(p.permissions, role, false, false);
+  const createPerms = normalizePermissionsBackend_(p.permissions, role, targetWillBeSysAdmin, false);
   if (p.idleTimeoutSec !== undefined && p.idleTimeoutSec !== null && p.idleTimeoutSec !== "") {
     createPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(p.idleTimeoutSec);
   }
   const newUser = {
     id: "USR-" + String(nextNum).padStart(3, "0"),
-    userHash: userHash,
-    authHash: authHash,
+    userHash: storedUserCol,
+    authHash: storedAuthCol,
     fullName: fullName,
     avatar: generateAvatarInitialsBackend_(fullName),
     role: role,
     department: department,
     shift: shift,
     status: "ACTIVE",
-    isRoot: false,
+    isRoot: targetWillBeSysAdmin,
     isHiddenBackup: false,
     verifyChannel: verifyChannel,
     permissions: createPerms,
     trustedDevices: [],
-    tempUsername: ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL,
+    tempUsername: "",
     tempPassword: ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL,
     suspendUntil: "",
     suspendReason: "",
@@ -5452,6 +6047,7 @@ function handleStaffUpdateProfile_(ss, payload) {
     return { status: "UNAUTHORIZED", message: authCheck.message };
   }
   const actor = authCheck.actor;
+  const actorIsSysAdmin = Boolean(actor.isHiddenBackup || isSystemAdminRole_(actor.role));
   const targetId = String(p.targetUserId || "").trim();
   const operation = String(p.operation || "UPDATE").toUpperCase();
   const clientIp = String(p.clientIp || "Không xác định").trim();
@@ -5464,13 +6060,32 @@ function handleStaffUpdateProfile_(ss, payload) {
     return { status: "NOT_FOUND", message: "Không tìm thấy tài khoản nhân sự cần cập nhật!" };
   }
   const target = users[idx];
+  const targetIsSysAdmin = Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role));
+  const targetIsActiveVisibleSysAdmin = Boolean(
+    !target.isHiddenBackup &&
+      String(target.status || "").trim().toUpperCase() === "ACTIVE" &&
+      isSystemAdminRole_(target.role)
+  );
+
+  if (targetIsSysAdmin && !actorIsSysAdmin) {
+    return {
+      status: "FORBIDDEN",
+      message: "Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống."
+    };
+  }
 
   if (operation === "DELETE") {
-    if (target.isRoot || target.isHiddenBackup) {
+    if (target.isHiddenBackup) {
       return { status: "FORBIDDEN", message: "Không thể xóa tài khoản Quản trị hệ thống!" };
     }
     if (target.id === actor.id) {
       return { status: "FORBIDDEN", message: "Không thể xóa tài khoản đang đăng nhập trong phiên hiện tại!" };
+    }
+    if (targetIsActiveVisibleSysAdmin && countActiveVisibleSystemAdmins_(users) <= 2) {
+      return {
+        status: "FORBIDDEN",
+        message: "Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động. Không thể xóa khi chỉ còn 2 tài khoản."
+      };
     }
     users.splice(idx, 1);
     writeUsersSheet(ss, users);
@@ -5493,11 +6108,17 @@ function handleStaffUpdateProfile_(ss, payload) {
 
   if (operation === "TOGGLE_STATUS") {
     const nextStatus = String(p.status || "ACTIVE").toUpperCase() === "INACTIVE" ? "INACTIVE" : "ACTIVE";
-    if ((target.isRoot || target.isHiddenBackup) && nextStatus === "INACTIVE") {
+    if (target.isHiddenBackup && nextStatus === "INACTIVE") {
       return { status: "FORBIDDEN", message: "Không thể tạm khóa tài khoản Quản trị hệ thống!" };
     }
     if (target.id === actor.id && nextStatus === "INACTIVE") {
       return { status: "FORBIDDEN", message: "Không thể tự tạm khóa tài khoản đang đăng nhập!" };
+    }
+    if (nextStatus === "INACTIVE" && targetIsActiveVisibleSysAdmin && countActiveVisibleSystemAdmins_(users) <= 2) {
+      return {
+        status: "FORBIDDEN",
+        message: "Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động. Không thể tạm khóa tài khoản này."
+      };
     }
     target.status = nextStatus;
     if (nextStatus === "INACTIVE") {
@@ -5512,7 +6133,7 @@ function handleStaffUpdateProfile_(ss, payload) {
       const unlockPerms = normalizePermissionsBackend_(
         target.permissions,
         target.role,
-        Boolean(target.isRoot),
+        Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role)),
         Boolean(target.isHiddenBackup)
       );
       if (unlockPerms.guestMeta && unlockPerms.guestMeta.reviewStatus === "REJECTED") {
@@ -5547,7 +6168,7 @@ function handleStaffUpdateProfile_(ss, payload) {
   }
 
   if (operation === "REJECT_GUEST") {
-    if (target.isRoot || target.isHiddenBackup) {
+    if (target.isHiddenBackup || targetIsSysAdmin) {
       return { status: "FORBIDDEN", message: "Không thể từ chối tài khoản Quản trị hệ thống!" };
     }
     const existingPerms = normalizePermissionsBackend_(
@@ -5599,7 +6220,7 @@ function handleStaffUpdateProfile_(ss, payload) {
     const existingPerms = normalizePermissionsBackend_(
       target.permissions,
       target.role,
-      Boolean(target.isRoot),
+      Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role)),
       Boolean(target.isHiddenBackup)
     );
     if (!existingPerms.guestMeta || typeof existingPerms.guestMeta !== "object") {
@@ -5640,40 +6261,116 @@ function handleStaffUpdateProfile_(ss, payload) {
   const prevRole = String(target.role || "").trim();
   const prevPerms = normalizePermissionsBackend_(
     target.permissions,
-    target.role,
-    Boolean(target.isRoot),
+    prevRole,
+    Boolean(target.isHiddenBackup || isSystemAdminRole_(prevRole)),
     Boolean(target.isHiddenBackup)
   );
   const wasGuest = Boolean(
     (prevPerms.guestMeta && prevPerms.guestMeta.isGoogleGuest) || /^Khách tham quan$/i.test(prevRole)
   );
+  const requestedRole = p.role && !target.isHiddenBackup ? String(p.role).trim() : prevRole;
+  const requestedWillBeSysAdmin = isSystemAdminRole_(requestedRole);
+
+  if (requestedWillBeSysAdmin && !isSystemAdminRole_(prevRole) && countActiveVisibleSystemAdmins_(users) >= 2 && !actorIsSysAdmin) {
+    return {
+      status: "FORBIDDEN",
+      message: "Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống."
+    };
+  }
+
+  const requestedIdleRaw =
+    p.permissions && p.permissions.auth && p.permissions.auth.idleTimeoutSec !== undefined && p.permissions.auth.idleTimeoutSec !== null && p.permissions.auth.idleTimeoutSec !== ""
+      ? p.permissions.auth.idleTimeoutSec
+      : p.idleTimeoutSec !== undefined && p.idleTimeoutSec !== null && p.idleTimeoutSec !== ""
+        ? p.idleTimeoutSec
+        : undefined;
+
+  let nextPerms;
+  if (p.permissions) {
+    nextPerms = normalizePermissionsBackend_(
+      p.permissions,
+      requestedRole,
+      Boolean(target.isHiddenBackup || requestedWillBeSysAdmin),
+      Boolean(target.isHiddenBackup)
+    );
+    if (!nextPerms.guestMeta && prevPerms.guestMeta) {
+      nextPerms.guestMeta = prevPerms.guestMeta;
+    }
+    if (requestedIdleRaw !== undefined) {
+      nextPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
+    }
+  } else if (requestedRole !== prevRole && requestedWillBeSysAdmin) {
+    nextPerms = getDefaultPermissionsForRoleBackend_(requestedRole, true);
+    if (prevPerms.guestMeta) nextPerms.guestMeta = prevPerms.guestMeta;
+    if (requestedIdleRaw !== undefined) {
+      nextPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
+    } else if (prevPerms.auth && prevPerms.auth.idleTimeoutSec !== undefined) {
+      nextPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(prevPerms.auth.idleTimeoutSec);
+    }
+  } else {
+    nextPerms = normalizePermissionsBackend_(
+      target.permissions || prevPerms,
+      requestedRole,
+      Boolean(target.isHiddenBackup || requestedWillBeSysAdmin),
+      Boolean(target.isHiddenBackup)
+    );
+    if (requestedIdleRaw !== undefined) {
+      nextPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
+    }
+  }
+
+  // Chốt chống tự khóa tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động có toàn quyền quản trị Nhân sự
+  if (targetIsActiveVisibleSysAdmin && countActiveVisibleSystemAdmins_(users) <= 2) {
+    const nextHasStaffAct = Boolean(nextPerms && nextPerms.staff && nextPerms.staff.act);
+    if (!requestedWillBeSysAdmin || !nextHasStaffAct) {
+      return {
+        status: "FORBIDDEN",
+        message: "Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động có toàn quyền quản trị Nhân sự."
+      };
+    }
+  }
+
   if (p.fullName) {
     target.fullName = target.isHiddenBackup ? target.fullName : String(p.fullName).trim();
     if (!target.isHiddenBackup) {
       target.avatar = generateAvatarInitialsBackend_(target.fullName);
     }
   }
-  if (!target.isRoot && p.newUserHash) {
-    const nextUserHash = String(p.newUserHash).trim().toLowerCase();
-    if (nextUserHash !== target.userHash) {
-      const dupHash = users.some(function (u) {
-        return u.id !== target.id && u.userHash === nextUserHash;
-      });
-      if (dupHash) {
-        return { status: "DUPLICATE_USERNAME", message: "Tên đăng nhập mới đã tồn tại trên hệ thống!" };
-      }
-      target.userHash = nextUserHash;
+  const nextPlainUsername = String(
+    p.newUsername !== undefined && p.newUsername !== null ? p.newUsername : p.username || ""
+  )
+    .trim()
+    .toLowerCase();
+  const nextPlainPassword = String(
+    p.newPassword !== undefined && p.newPassword !== null ? p.newPassword : p.password || ""
+  ).trim();
+  const nextLegacyUserHash = String(p.newUserHash || "").trim().toLowerCase();
+  const nextLegacyAuthHash = String(p.newAuthHash || "").trim().toLowerCase();
+
+  if (!target.isHiddenBackup && (nextPlainUsername || nextLegacyUserHash)) {
+    const dupUser = isDuplicateUsernameInList_(users, nextPlainUsername, target.id, nextLegacyUserHash);
+    if (dupUser) {
+      return { status: "DUPLICATE_USERNAME", message: "Tên đăng nhập mới đã tồn tại trên hệ thống!" };
     }
+    target.userHash = nextPlainUsername || nextLegacyUserHash;
+    target.tempUsername = "";
   }
-  if (p.newAuthHash) {
-    target.authHash = String(p.newAuthHash).trim().toLowerCase();
-    // Đổi mật khẩu -> tự động xóa toàn bộ ThietBiTinCay
+  if (nextPlainPassword) {
+    target.authHash = hashPasswordPbkdf2_(nextPlainPassword);
+    target.tempPassword = ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL;
+    // Đổi mật khẩu -> tự động xóa toàn bộ ThietBiTinCay & thu hồi phiên
+    target.trustedDevices = [];
+    revokeAllServerSessionsForUser_(target.id);
+  } else if (nextLegacyAuthHash) {
+    target.authHash = nextLegacyAuthHash;
+    target.tempPassword = ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL;
     target.trustedDevices = [];
     revokeAllServerSessionsForUser_(target.id);
   }
-  if (p.role && !target.isRoot) {
-    target.role = String(p.role).trim();
+  if (p.role && !target.isHiddenBackup) {
+    target.role = requestedRole;
   }
+  target.isRoot = Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role));
   if (p.department !== undefined) {
     target.department = String(p.department || "Phòng Vận hành Đa kênh").trim();
   }
@@ -5686,39 +6383,9 @@ function handleStaffUpdateProfile_(ss, payload) {
       target.verifyChannel = nextVc;
     }
   }
-  const requestedIdleRaw =
-    p.permissions && p.permissions.auth && p.permissions.auth.idleTimeoutSec !== undefined && p.permissions.auth.idleTimeoutSec !== null && p.permissions.auth.idleTimeoutSec !== ""
-      ? p.permissions.auth.idleTimeoutSec
-      : p.idleTimeoutSec !== undefined && p.idleTimeoutSec !== null && p.idleTimeoutSec !== ""
-        ? p.idleTimeoutSec
-        : undefined;
+  target.permissions = nextPerms;
 
-  if (p.permissions && !target.isRoot && !target.isHiddenBackup) {
-    const mergedPerms = normalizePermissionsBackend_(p.permissions, target.role, false, false);
-    if (!mergedPerms.guestMeta && prevPerms.guestMeta) {
-      mergedPerms.guestMeta = prevPerms.guestMeta;
-    }
-    if (requestedIdleRaw !== undefined) {
-      mergedPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
-    }
-    target.permissions = mergedPerms;
-  } else {
-    const baseProtectedPerms = normalizePermissionsBackend_(
-      target.permissions || prevPerms,
-      target.role,
-      Boolean(target.isRoot),
-      Boolean(target.isHiddenBackup)
-    );
-    if (requestedIdleRaw !== undefined) {
-      baseProtectedPerms.auth.idleTimeoutSec = clampIdleTimeoutSec_(requestedIdleRaw);
-    }
-    if (target.isRoot || target.isHiddenBackup) {
-      baseProtectedPerms.auth.skipOtpVerify = false;
-    }
-    target.permissions = baseProtectedPerms;
-  }
-
-  if (!target.isRoot && !target.isHiddenBackup && target.permissions) {
+  if (!target.isHiddenBackup && target.permissions) {
     const permMods = ["dashboard", "inventory", "ingest", "qr_api", "shipping", "revenue_analytics", "reports", "staff", "logs"];
     const hasAnyActPerm = permMods.some(function (k) {
       return Boolean(target.permissions[k] && target.permissions[k].act);
@@ -5731,6 +6398,12 @@ function handleStaffUpdateProfile_(ss, payload) {
     if (wasGuest && (String(target.role || "").trim() !== "Khách tham quan" || hasAnyActPerm)) {
       if (String(target.role || "").trim() === "Khách tham quan") {
         target.role = "Nhân viên vận hành";
+      }
+      if (!String(target.department || "").trim() || /^Khách truy cập qua Google$/i.test(String(target.department || "").trim())) {
+        target.department = "Phòng Vận hành Đa kênh";
+      }
+      if (!String(target.shift || "").trim() || /^Chỉ xem \(Thử nghiệm\)$/i.test(String(target.shift || "").trim())) {
+        target.shift = "Ca Hành chính (08:00 - 17:00)";
       }
       if (target.permissions.settings) {
         target.permissions.settings.sandboxLocked = false;
@@ -5771,12 +6444,17 @@ function handleStaffResetAuth_(ss, payload) {
     return { status: "UNAUTHORIZED", message: authCheck.message };
   }
   const actor = authCheck.actor;
+  const actorIsSysAdmin = Boolean(actor.isHiddenBackup || isSystemAdminRole_(actor.role));
   const targetId = String(p.targetUserId || "").trim();
+  const newPlainPassword = String(
+    p.newPassword !== undefined && p.newPassword !== null ? p.newPassword : p.password || ""
+  ).trim();
   const newAuthHash = String(p.newAuthHash || "").trim().toLowerCase();
+  const resolvedAuthHash = newPlainPassword ? hashPasswordPbkdf2_(newPlainPassword) : newAuthHash;
   const clientIp = String(p.clientIp || "Không xác định").trim();
 
-  if (!targetId || !newAuthHash) {
-    return { status: "INVALID_INPUT", message: "Thiếu thông tin mã hóa mật khẩu mới." };
+  if (!targetId || !resolvedAuthHash) {
+    return { status: "INVALID_INPUT", message: "Thiếu thông tin mật khẩu mới cần đặt lại." };
   }
 
   const users = readAllInternalUsers_(ss);
@@ -5786,8 +6464,15 @@ function handleStaffResetAuth_(ss, payload) {
   if (!target) {
     return { status: "NOT_FOUND", message: "Không tìm thấy tài khoản nhân sự cần đặt lại mật khẩu!" };
   }
+  const targetIsSysAdmin = Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role));
+  if (targetIsSysAdmin && !actorIsSysAdmin) {
+    return {
+      status: "FORBIDDEN",
+      message: "Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống."
+    };
+  }
 
-  target.authHash = newAuthHash;
+  target.authHash = resolvedAuthHash;
   target.tempPassword = ODOMS_CONFIG.AUTH_SECURITY.TEMP_ENCRYPTED_LABEL;
   target.trustedDevices = [];
   writeUsersSheet(ss, users);
@@ -5816,6 +6501,7 @@ function handleStaffRevokeDevices_(ss, payload) {
     return { status: "UNAUTHORIZED", message: authCheck.message };
   }
   const actor = authCheck.actor;
+  const actorIsSysAdmin = Boolean(actor.isHiddenBackup || isSystemAdminRole_(actor.role));
   const targetId = String(p.targetUserId || "").trim();
   const mode = String(p.mode || "LIST").toUpperCase();
   const deviceId = String(p.deviceId || "").trim();
@@ -5827,6 +6513,13 @@ function handleStaffRevokeDevices_(ss, payload) {
   });
   if (!target) {
     return { status: "NOT_FOUND", message: "Không tìm thấy tài khoản nhân sự!" };
+  }
+  const targetIsSysAdmin = Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role));
+  if (targetIsSysAdmin && !actorIsSysAdmin) {
+    return {
+      status: "FORBIDDEN",
+      message: "Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống."
+    };
   }
 
   const cleanList = pruneExpiredTrustedDevices_(target.trustedDevices);
@@ -5895,5 +6588,64 @@ function handleStaffRevokeDevices_(ss, payload) {
     status: "SUCCESS",
     devices: [],
     message: "Đã đăng xuất tài khoản [" + target.fullName + "] khỏi mọi thiết bị thành công."
+  };
+}
+
+function handleStaffRevealChannel_(ss, payload) {
+  const p = payload || {};
+  const authCheck = verifyStaffAdminSession_(ss, p.sessionToken);
+  if (!authCheck.ok) {
+    return { status: "UNAUTHORIZED", message: authCheck.message };
+  }
+  const actor = authCheck.actor;
+  const actorIsSysAdmin = Boolean(actor.isHiddenBackup || isSystemAdminRole_(actor.role));
+  const targetId = String(p.targetUserId || "").trim();
+  const clientIp = String(p.clientIp || "Không xác định").trim();
+
+  if (!targetId) {
+    return { status: "INVALID_INPUT", message: "Thiếu mã nhân sự cần xem kênh nhận mã xác thực." };
+  }
+
+  const users = readAllInternalUsers_(ss);
+  const target = users.find(function (u) {
+    return u.id === targetId;
+  });
+  if (!target) {
+    return { status: "NOT_FOUND", message: "Không tìm thấy tài khoản nhân sự!" };
+  }
+
+  const targetIsSysAdmin = Boolean(target.isHiddenBackup || isSystemAdminRole_(target.role));
+  if (targetIsSysAdmin && !actorIsSysAdmin) {
+    return {
+      status: "FORBIDDEN",
+      message: "Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống."
+    };
+  }
+
+  const rawChannel = String(target.verifyChannel || "").trim();
+  if (!rawChannel) {
+    return {
+      status: "SUCCESS",
+      verifyChannel: "",
+      maskedChannel: "",
+      ttlSec: 20
+    };
+  }
+
+  appendAuditLogRow_(ss, {
+    username: actor.id,
+    fullName: actor.fullName,
+    action: "Xem đầy đủ kênh nhận mã xác thực của tài khoản: " + target.fullName + " (" + target.id + ")",
+    ip: clientIp,
+    status: "SUCCESS",
+    isHiddenBackup: Boolean(actor.isHiddenBackup),
+    isLoginEvent: false
+  });
+
+  return {
+    status: "SUCCESS",
+    verifyChannel: rawChannel,
+    maskedChannel: maskVerifyChannel_(rawChannel),
+    ttlSec: 20
   };
 }

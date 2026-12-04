@@ -15,7 +15,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261124_v47" />
+  <link rel="stylesheet" href="css/style.css?v=20261124_v49" />
   <!-- Thư viện SheetJS hỗ trợ đọc/xuất trực tiếp file Excel .xlsx -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -2740,14 +2740,52 @@
                   Thêm nhân sự
                 </button>
               </div>
+              <div id="staffCategoryTabsBar" class="staff-category-tabs-bar no-print" role="tablist" aria-label="Phân loại tài khoản nhân sự">
+                <button
+                  type="button"
+                  id="btnStaffFilterCompany"
+                  class="staff-category-tab-btn is-active"
+                  data-staff-filter="company"
+                  role="tab"
+                  aria-selected="true"
+                  onclick="AppUI.setStaffCategoryTab('company')"
+                >
+                  <span>Nhân sự công ty</span>
+                  <span id="staffTabCountCompany" class="staff-tab-count-badge">0</span>
+                </button>
+                <button
+                  type="button"
+                  id="btnStaffFilterGuests"
+                  class="staff-category-tab-btn"
+                  data-staff-filter="guests"
+                  role="tab"
+                  aria-selected="false"
+                  onclick="AppUI.setStaffCategoryTab('guests')"
+                >
+                  <span>Khách tham quan</span>
+                  <span id="staffTabCountGuests" class="staff-tab-count-badge">0</span>
+                </button>
+                <button
+                  type="button"
+                  id="btnStaffFilterPending"
+                  class="staff-category-tab-btn"
+                  data-staff-filter="pending"
+                  role="tab"
+                  aria-selected="false"
+                  onclick="AppUI.setStaffCategoryTab('pending')"
+                >
+                  <span>Chờ duyệt</span>
+                  <span id="staffTabCountPending" class="staff-tab-count-badge is-alert">0</span>
+                </button>
+              </div>
               <div class="settings-group-box staff-table-box">
                 <div class="odoms-table-scroll">
                   <table class="wms-table odoms-flat-table staff-table">
                     <thead>
                       <tr>
                         <th class="col-stt">STT</th>
-                        <th class="col-staff-name">Họ và tên / Phòng ban</th>
-                        <th class="col-staff-login">Bảo mật tài khoản</th>
+                        <th class="col-staff-name">Họ và tên</th>
+                        <th class="col-staff-dept">Phòng ban</th>
                         <th class="col-staff-role">Vai trò</th>
                         <th class="col-staff-shift">Ca trực</th>
                         <th class="col-staff-status">Trạng thái</th>
@@ -3899,10 +3937,10 @@
   </div>
 
   <!-- Nạp các module JavaScript -->
-  <script src="js/mock_data.js?v=20261124_v47"></script>
-  <script src="js/oms_engine.js?v=20261124_v47"></script>
-  <script src="js/excel_handler.js?v=20261124_v47"></script>
-  <script src="js/app.js?v=20261124_v47"></script>
+  <script src="js/mock_data.js?v=20261124_v49"></script>
+  <script src="js/oms_engine.js?v=20261124_v49"></script>
+  <script src="js/excel_handler.js?v=20261124_v49"></script>
+  <script src="js/app.js?v=20261124_v49"></script>
 
   <!-- HỘP THOẠI HÀNH TRÌNH GIAO NHẬN PHẲNG 0PX (#shippingMapModal, v33) -->
   <div id="shippingMapModal" class="modal-backdrop odoms-flat-modal-backdrop ship-map-modal-backdrop" onclick="if(event.target===this) AppUI.closeShippingMapModal()">
@@ -3982,7 +4020,6 @@
       <div class="odoms-modal-header">
         <div class="odoms-modal-title-group">
           <h3 id="addUserModalTitle" class="odoms-modal-title">Thêm nhân sự mới</h3>
-          <p class="odoms-modal-subtitle">Chọn vai trò để tự động điền ma trận quyền Xem / Thao tác hoặc tùy chỉnh riêng từng phân hệ</p>
         </div>
         <button type="button" class="odoms-modal-close-btn" onclick="AppUI.closeAddUserModal()" title="Đóng hộp thoại" aria-label="Đóng hộp thoại">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4009,14 +4046,30 @@
 
             <div class="odoms-field">
               <label class="odoms-field-label" for="newUserPassword">Mật khẩu *</label>
-              <input type="password" id="newUserPassword" class="form-control odoms-ctrl-34" placeholder="Nhập mật khẩu khởi tạo" autocomplete="new-password" required />
+              <div class="odoms-password-field-wrap">
+                <input type="password" id="newUserPassword" class="form-control odoms-ctrl-34" placeholder="Nhập mật khẩu khởi tạo" autocomplete="new-password" required />
+                <button
+                  type="button"
+                  id="btnToggleNewUserPassword"
+                  class="odoms-password-eye-btn"
+                  onclick="AppUI.toggleStaffPasswordVisibility('newUserPassword', 'btnToggleNewUserPassword')"
+                  title="Hiện mật khẩu"
+                  aria-label="Hiện mật khẩu"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
             </div>
 
             <div class="odoms-field">
               <label class="odoms-field-label" for="newUserRole">Vai trò</label>
               <select id="newUserRole" class="form-control odoms-ctrl-34" onchange="AppUI.handleRoleSelectChange(this.value)">
-                <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
+                <option value="Quản trị hệ thống">Quản trị hệ thống</option>
                 <option value="Chuyên viên Vận hành">Chuyên viên Vận hành</option>
+                <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
                 <option value="Quản lý kho">Quản lý kho</option>
                 <option value="Nhân viên Vận đơn / Đóng gói">Nhân viên Vận đơn / Đóng gói</option>
                 <option value="Chuyên viên Giao nhận / Vận chuyển">Chuyên viên Giao nhận / Vận chuyển</option>
@@ -4119,6 +4172,9 @@
         <button type="button" id="btnEditTabDevices" class="odoms-modal-tab-btn" onclick="AppUI.switchEditUserTab('devices')">
           Thiết bị tin cậy
         </button>
+        <button type="button" id="btnEditTabDetails" class="odoms-modal-tab-btn" onclick="AppUI.switchEditUserTab('details')">
+          Chi tiết
+        </button>
       </div>
 
       <form id="editUserForm" onsubmit="event.preventDefault(); AppUI.saveEditUser();">
@@ -4134,19 +4190,35 @@
 
               <div class="odoms-field">
                 <label class="odoms-field-label" for="editUsername">Tên đăng nhập (để trống nếu giữ nguyên)</label>
-                <input type="text" id="editUsername" class="form-control odoms-ctrl-34" placeholder="Nhập nếu đổi tên đăng nhập hoặc cấp lại mật khẩu" autocomplete="off" spellcheck="false" />
+                <input type="text" id="editUsername" class="form-control odoms-ctrl-34" placeholder="Để trống nếu giữ nguyên tên đăng nhập hiện tại" autocomplete="off" spellcheck="false" />
               </div>
 
               <div class="odoms-field">
                 <label class="odoms-field-label" for="editPassword">Mật khẩu mới (để trống nếu giữ nguyên)</label>
-                <input type="password" id="editPassword" class="form-control odoms-ctrl-34" placeholder="Để trống nếu giữ nguyên mật khẩu cũ" autocomplete="new-password" />
+                <div class="odoms-password-field-wrap">
+                  <input type="password" id="editPassword" class="form-control odoms-ctrl-34" placeholder="Để trống nếu giữ nguyên mật khẩu cũ" autocomplete="new-password" />
+                  <button
+                    type="button"
+                    id="btnToggleEditUserPassword"
+                    class="odoms-password-eye-btn"
+                    onclick="AppUI.toggleStaffPasswordVisibility('editPassword', 'btnToggleEditUserPassword')"
+                    title="Hiện mật khẩu"
+                    aria-label="Hiện mật khẩu"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
 
               <div class="odoms-field">
                 <label class="odoms-field-label" for="editRole">Vai trò</label>
                 <select id="editRole" class="form-control odoms-ctrl-34" onchange="AppUI.handleEditRoleChange()">
-                  <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
+                  <option value="Quản trị hệ thống">Quản trị hệ thống</option>
                   <option value="Chuyên viên Vận hành">Chuyên viên Vận hành</option>
+                  <option value="Chuyên viên Điều phối">Chuyên viên Điều phối</option>
                   <option value="Quản lý kho">Quản lý kho</option>
                   <option value="Nhân viên Vận đơn / Đóng gói">Nhân viên Vận đơn / Đóng gói</option>
                   <option value="Chuyên viên Giao nhận / Vận chuyển">Chuyên viên Giao nhận / Vận chuyển</option>
@@ -4179,6 +4251,22 @@
               <div class="odoms-field odoms-col-span-2">
                 <label class="odoms-field-label" for="editVerifyChannel">Kênh nhận mã xác thực thiết bị lạ (Gmail hoặc mã nhận tin Telegram)</label>
                 <input type="text" id="editVerifyChannel" class="form-control odoms-ctrl-34" placeholder="VD: tenban@gmail.com hoặc 123456789" />
+                <div id="editVerifyChannelHintRow" class="verify-channel-hint-row hidden">
+                  <span id="editVerifyChannelHintText" class="verify-channel-hint-text"></span>
+                  <button
+                    type="button"
+                    id="btnRevealEditVerifyChannel"
+                    class="odoms-eye-inline-btn"
+                    onclick="AppUI.handleToggleRevealVerifyChannel()"
+                    title="Xem đầy đủ kênh nhận mã xác thực"
+                    aria-label="Xem đầy đủ kênh nhận mã xác thực"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
 
               <div class="odoms-field odoms-col-span-2">
@@ -4225,6 +4313,10 @@
               </button>
             </div>
             <div id="editUserDevicesList" class="trusted-devices-list"></div>
+          </div>
+
+          <div id="editUserTabDetailsPanel" class="hidden">
+            <div id="editUserDetailsTableWrap" class="staff-details-table-wrap"></div>
           </div>
         </div>
 

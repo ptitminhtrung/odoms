@@ -88,13 +88,18 @@ window.odomsSha256Hex = function odomsSha256Hex(inputStr) {
 // BẢNG QUYỀN CHI TIẾT CHUẨN 6 VAI TRÒ ODOMS
 // ============================================================================
 window.ODOMS_STANDARD_ROLES = [
-  "Chuyên viên Điều phối",
+  "Quản trị hệ thống",
   "Chuyên viên Vận hành",
+  "Chuyên viên Điều phối",
   "Quản lý kho",
   "Nhân viên Vận đơn / Đóng gói",
   "Chuyên viên Giao nhận / Vận chuyển",
   "Chuyên viên Phân tích & Báo cáo"
 ];
+
+window.isSystemAdminRole = function isSystemAdminRole(role) {
+  return String(role || "").trim().toLowerCase() === "quản trị hệ thống";
+};
 
 window.ODOMS_PERM_MODULES = [
   { key: "dashboard", label: "Tổng Quan", defaultView: true },
@@ -120,6 +125,37 @@ window.clampIdleTimeoutSec = function clampIdleTimeoutSec(val) {
 };
 
 window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role, isRoot = false) {
+  const r = String(role || "").trim();
+  if (window.isSystemAdminRole(r)) {
+    return {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
+      auth: { skipOtpVerify: true, idleTimeoutSec: 300 }
+    };
+  }
+  if (/^Chuyên viên Vận hành$/i.test(r)) {
+    return {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: Boolean(isRoot), channels: true },
+      auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
+    };
+  }
   if (isRoot) {
     return {
       dashboard: { view: true, act: true },
@@ -132,22 +168,6 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
       staff: { view: true, act: true },
       logs: { view: true, act: true },
       settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: true, channels: true },
-      auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
-    };
-  }
-  const r = String(role || "").trim();
-  if (/^Chuyên viên Vận hành$/i.test(r)) {
-    return {
-      dashboard: { view: true, act: true },
-      inventory: { view: true, act: true },
-      ingest: { view: true, act: true },
-      qr_api: { view: true, act: true },
-      shipping: { view: true, act: true },
-      revenue_analytics: { view: true, act: true },
-      reports: { view: true, act: true },
-      staff: { view: true, act: true },
-      logs: { view: true, act: true },
-      settings: { view: true, theme: true, sandbox: true, sandboxLocked: false, sync: true, cloudUrl: false, channels: true },
       auth: { skipOtpVerify: false, idleTimeoutSec: 300 }
     };
   }
@@ -204,17 +224,8 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
       parsed = null;
     }
   }
-  if (isRoot || isHiddenBackup) {
-    const rootPerms = window.getDefaultPermissionsForRole(role, Boolean(isRoot));
-    if (parsed && typeof parsed === "object" && parsed.auth && typeof parsed.auth === "object") {
-      if (parsed.auth.idleTimeoutSec !== undefined && parsed.auth.idleTimeoutSec !== null && parsed.auth.idleTimeoutSec !== "") {
-        rootPerms.auth.idleTimeoutSec = window.clampIdleTimeoutSec(parsed.auth.idleTimeoutSec);
-      }
-    }
-    rootPerms.auth.skipOtpVerify = false;
-    return rootPerms;
-  }
-  const defaults = window.getDefaultPermissionsForRole(role, false);
+  const effectiveRoot = Boolean(isHiddenBackup || window.isSystemAdminRole(role) || isRoot);
+  const defaults = window.getDefaultPermissionsForRole(role, effectiveRoot);
   if (!parsed || typeof parsed !== "object") {
     return defaults;
   }
@@ -230,20 +241,22 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
       out[m.key] = { view: Boolean(def.view), act: Boolean(def.act) };
     }
   });
-  const sSrc = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : defaults.settings;
+  const sSrc = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {};
+  const sDef = defaults.settings || {};
   out.settings = {
-    view: sSrc.view !== false,
-    theme: sSrc.theme !== false,
-    sandbox: sSrc.sandbox !== false,
-    sandboxLocked: Boolean(sSrc.sandboxLocked),
-    sync: sSrc.sync !== false,
-    cloudUrl: Boolean(sSrc.cloudUrl),
-    channels: Boolean(sSrc.channels)
+    view: sSrc.view !== undefined ? sSrc.view !== false : sDef.view !== false,
+    theme: sSrc.theme !== undefined ? sSrc.theme !== false : sDef.theme !== false,
+    sandbox: sSrc.sandbox !== undefined ? sSrc.sandbox !== false : sDef.sandbox !== false,
+    sandboxLocked: sSrc.sandboxLocked !== undefined ? Boolean(sSrc.sandboxLocked) : Boolean(sDef.sandboxLocked),
+    sync: sSrc.sync !== undefined ? sSrc.sync !== false : sDef.sync !== false,
+    cloudUrl: sSrc.cloudUrl !== undefined ? Boolean(sSrc.cloudUrl) : Boolean(sDef.cloudUrl),
+    channels: sSrc.channels !== undefined ? Boolean(sSrc.channels) : Boolean(sDef.channels)
   };
   const aSrc = parsed.auth && typeof parsed.auth === "object" ? parsed.auth : {};
+  const aDef = defaults.auth || {};
   out.auth = {
-    skipOtpVerify: Boolean(aSrc.skipOtpVerify),
-    idleTimeoutSec: window.clampIdleTimeoutSec(aSrc.idleTimeoutSec)
+    skipOtpVerify: aSrc.skipOtpVerify !== undefined ? Boolean(aSrc.skipOtpVerify) : Boolean(aDef.skipOtpVerify),
+    idleTimeoutSec: window.clampIdleTimeoutSec(aSrc.idleTimeoutSec !== undefined ? aSrc.idleTimeoutSec : aDef.idleTimeoutSec)
   };
   if (parsed.guestMeta && typeof parsed.guestMeta === "object") {
     const rawRevStatus = String(parsed.guestMeta.reviewStatus || "PENDING").trim().toUpperCase();
@@ -368,11 +381,18 @@ class UserAuthManager {
   sanitizeClientProfile(u) {
     if (!u || typeof u !== "object") return null;
     const isHidden = Boolean(u.isHiddenBackup);
-    const isRoot = Boolean(u.isRoot);
     const roleStr = String(u.role || "Chuyên viên Điều phối").trim();
+    const isRoot = Boolean(isHidden || window.isSystemAdminRole(roleStr));
     const fullName = isHidden ? "Quản trị hệ thống" : String(u.fullName || "").trim();
+    const rawUsername = isHidden ? "" : String(u.username || "").trim().toLowerCase();
+    const rawScheme = String(u.passwordScheme || "").trim().toUpperCase();
+    const validScheme =
+      rawScheme === "PBKDF2_SHA512" || rawScheme === "LEGACY_SHA256" || rawScheme === "GOOGLE_ONLY" ? rawScheme : "";
     return {
       id: String(u.id || "").trim(),
+      username: rawUsername,
+      usernameLegacyHashed: isHidden ? false : Boolean(u.usernameLegacyHashed),
+      passwordScheme: validScheme,
       fullName,
       avatar: isHidden ? "AD" : String(u.avatar || this.generateAvatarInitials(fullName)),
       role: roleStr,
@@ -688,12 +708,10 @@ class UserAuthManager {
       };
     }
     const clientIp = await this.fetchClientNetworkAddress(1500);
-    const userHash = window.odomsSha256Hex(cleanUser);
-    const authHash = window.odomsSha256Hex(cleanUser + ":" + cleanPass);
     const res = await this.postAuthOrStaffAction({
       action: "AUTH_LOGIN",
-      userHash,
-      authHash,
+      username: cleanUser,
+      password: cleanPass,
       deviceId: this.getDeviceId(),
       deviceName: this.getDeviceLabel(),
       clientIp
@@ -996,8 +1014,8 @@ class UserAuthManager {
     const res = await this.postAuthOrStaffAction({
       action: "STAFF_CREATE",
       sessionToken,
-      userHash: window.odomsSha256Hex(cleanUsername),
-      authHash: window.odomsSha256Hex(cleanUsername + ":" + cleanPassword),
+      username: cleanUsername,
+      password: cleanPassword,
       fullName: cleanName,
       role: role || "Chuyên viên Điều phối",
       department: department || "Phòng Vận hành Đa kênh",
@@ -1042,10 +1060,10 @@ class UserAuthManager {
     const newUsername = String(updatedData.username || "").trim().toLowerCase();
     const newPassword = String(updatedData.password || "").trim();
     if (newUsername) {
-      payload.newUserHash = window.odomsSha256Hex(newUsername);
-      if (newPassword) {
-        payload.newAuthHash = window.odomsSha256Hex(newUsername + ":" + newPassword);
-      }
+      payload.newUsername = newUsername;
+    }
+    if (newPassword) {
+      payload.newPassword = newPassword;
     }
     const res = await this.postAuthOrStaffAction(payload);
     if (res && res.status === "SUCCESS") {
@@ -1132,17 +1150,16 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể từ chối tài khoản Khách tham quan." };
   }
 
-  async resetStaffAuthRemote(targetUserId, rawUsernameForHash, newPassword) {
-    const cleanUser = String(rawUsernameForHash || "").trim().toLowerCase();
-    const cleanPass = String(newPassword || "").trim();
-    if (!cleanUser || !cleanPass) {
-      return { success: false, message: "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu mới." };
+  async resetStaffAuthRemote(targetUserId, rawUsernameOrPassword, newPasswordOpt) {
+    const cleanPass = String(newPasswordOpt !== undefined ? newPasswordOpt : rawUsernameOrPassword || "").trim();
+    if (!cleanPass) {
+      return { success: false, message: "Vui lòng nhập mật khẩu mới." };
     }
     const res = await this.postAuthOrStaffAction({
       action: "STAFF_RESET_AUTH",
       sessionToken: this.currentUser && this.currentUser.sessionToken,
       targetUserId,
-      newAuthHash: window.odomsSha256Hex(cleanUser + ":" + cleanPass),
+      newPassword: cleanPass,
       clientIp: this.currentNetworkAddress || "Không xác định"
     });
     if (res && res.status === "SUCCESS") {
@@ -1256,6 +1273,32 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể thu hồi thiết bị." };
   }
 
+  async revealStaffVerifyChannelRemote(targetUserId) {
+    const cleanTargetId = String(targetUserId || "").trim();
+    if (!cleanTargetId) {
+      return { success: false, message: "Thiếu mã nhân sự cần xem kênh nhận mã xác thực." };
+    }
+    const res = await this.postAuthOrStaffAction({
+      action: "STAFF_REVEAL_CHANNEL",
+      sessionToken: this.currentUser && this.currentUser.sessionToken,
+      targetUserId: cleanTargetId,
+      clientIp: this.currentNetworkAddress || "Không xác định"
+    });
+    if (res && res.status === "SUCCESS") {
+      return {
+        success: true,
+        verifyChannel: String(res.verifyChannel || "").trim(),
+        maskedChannel: String(res.maskedChannel || "").trim(),
+        ttlSec: Number(res.ttlSec || 20)
+      };
+    }
+    return {
+      success: false,
+      status: (res && res.status) || "ERROR",
+      message: (res && res.message) || "Không thể hiển thị đầy đủ kênh nhận mã xác thực."
+    };
+  }
+
   // Giữ các hàm cập nhật hồ sơ cục bộ (có sửa lỗi sessionStorage + đồng nhất avatar + recordAccessLog khi xóa)
   updateUser(targetIdOrKey, updatedData) {
     const keyStr = String(targetIdOrKey || "").trim();
@@ -1265,9 +1308,10 @@ class UserAuthManager {
     }
     const user = this.users[userIndex];
     user.fullName = String(updatedData.fullName || user.fullName).trim();
-    if (!user.isRoot) {
+    if (!user.isHiddenBackup) {
       user.role = updatedData.role || user.role;
     }
+    user.isRoot = Boolean(user.isHiddenBackup || window.isSystemAdminRole(user.role));
     user.department = updatedData.department || user.department;
     user.shift = updatedData.shift || user.shift;
     if (updatedData.verifyChannel !== undefined) {
@@ -1307,7 +1351,7 @@ class UserAuthManager {
     if (!foundUser) {
       return { success: false, message: "Không tìm thấy tài khoản nhân sự!" };
     }
-    if (foundUser.isRoot || foundUser.isHiddenBackup) {
+    if (foundUser.isHiddenBackup) {
       return { success: false, message: "Không thể xóa tài khoản Quản trị hệ thống ODOMS!" };
     }
     if (this.currentUser && this.currentUser.id === foundUser.id) {

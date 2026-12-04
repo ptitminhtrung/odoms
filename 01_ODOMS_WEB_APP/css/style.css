@@ -22007,6 +22007,431 @@ section.oms-view-section[data-views="reports"] .rep-pop-foot {
   color: #CBD5E1;
 }
 
+/* ============================================================================
+   NÂNG CẤP v48 — TAB CHI TIẾT NHÂN SỰ, NÚT CON MẮT MẬT KHẨU & XEM KÊNH NHẬN MÃ (0PX)
+   ============================================================================ */
+.odoms-password-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.odoms-password-field-wrap .form-control {
+  width: 100%;
+  padding-right: 38px;
+}
+
+.odoms-password-eye-btn {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  bottom: 1px;
+  width: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #64748B;
+  border: none;
+  border-left: 1px solid transparent;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.odoms-password-eye-btn:hover {
+  color: #1877FF;
+  background: #EEF5FF;
+}
+
+.verify-channel-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: #F8FAFC;
+  border: 1px solid #D5E2F0;
+  border-radius: 0px !important;
+  font-size: 12px;
+  color: #334155;
+}
+
+.verify-channel-hint-row.hidden {
+  display: none !important;
+}
+
+.verify-channel-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.odoms-eye-inline-btn {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #FFFFFF;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.odoms-eye-inline-btn:hover:not(:disabled),
+.odoms-eye-inline-btn.is-revealed {
+  background: #EEF5FF;
+  border-color: #1877FF;
+  color: #1877FF;
+}
+
+.odoms-eye-inline-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.verify-channel-ttl-tag {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1877FF;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-details-table-wrap {
+  width: 100%;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  overflow-x: auto;
+}
+
+.staff-details-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-details-table tr {
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.staff-details-table tr:last-child {
+  border-bottom: none;
+}
+
+.staff-details-table th {
+  width: 35%;
+  min-width: 210px;
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 700;
+  color: #334155;
+  background: #F8FAFC;
+  border-right: 1px solid #E2E8F0;
+}
+
+.staff-details-table td {
+  width: 65%;
+  padding: 10px 14px;
+  vertical-align: top;
+  color: #0F172A;
+  background: #FFFFFF;
+  word-break: break-word;
+}
+
+.staff-details-channel-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.staff-details-sub-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: #64748B;
+}
+
+[data-theme="dark"] .odoms-password-eye-btn {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .odoms-password-eye-btn:hover {
+  color: #60A5FA;
+  background: #172A45;
+}
+
+[data-theme="dark"] .verify-channel-hint-row {
+  background: #0F172A;
+  border-color: #273549;
+  color: #CBD5E1;
+}
+
+[data-theme="dark"] .odoms-eye-inline-btn {
+  background: #151F32;
+  border-color: #334155;
+  color: #CBD5E1;
+}
+
+[data-theme="dark"] .odoms-eye-inline-btn:hover:not(:disabled),
+[data-theme="dark"] .odoms-eye-inline-btn.is-revealed {
+  background: #172A45;
+  border-color: #3B82F6;
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .verify-channel-ttl-tag {
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .staff-details-table-wrap {
+  border-color: #273549;
+  background: #151F32;
+}
+
+[data-theme="dark"] .staff-details-table tr {
+  border-bottom-color: #273549;
+}
+
+[data-theme="dark"] .staff-details-table th {
+  background: #0F172A;
+  color: #CBD5E1;
+  border-right-color: #273549;
+}
+
+[data-theme="dark"] .staff-details-table td {
+  background: #151F32;
+  color: #F1F5F9;
+}
+
+[data-theme="dark"] .staff-details-sub-note {
+  color: #94A3B8;
+}
+
+/* ============================================================================
+   NÂNG CẤP v49 — THANH 3 TAB PHÂN LOẠI NHÂN SỰ, CỘT PHÒNG BAN & NHÃN NGUỒN (0PX)
+   ============================================================================ */
+.staff-category-tabs-bar {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0;
+  margin-bottom: -1px;
+  border-bottom: 1px solid #CBD5E1;
+  background: transparent;
+}
+
+.staff-category-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  margin-right: -1px;
+  background: #F8FAFC;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+  border-bottom: 2px solid transparent;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.staff-category-tab-btn:hover {
+  background: #EEF5FF;
+  color: #1877FF;
+}
+
+.staff-category-tab-btn.is-active {
+  background: #FFFFFF;
+  color: #1877FF;
+  border-color: #CBD5E1;
+  border-bottom: 2px solid #1877FF;
+  font-weight: 700;
+  position: relative;
+  z-index: 1;
+}
+
+.staff-tab-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  background: #E2E8F0;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+  border-radius: 0px !important;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-category-tab-btn.is-active .staff-tab-count-badge {
+  background: #EEF5FF;
+  color: #1877FF;
+  border-color: #BFDBFE;
+}
+
+.staff-tab-count-badge.is-alert {
+  background: #FEF3C7;
+  color: #B45309;
+  border-color: #F59E0B;
+}
+
+.staff-tab-count-badge.is-alert.is-zero {
+  background: #E2E8F0;
+  color: #64748B;
+  border-color: #CBD5E1;
+}
+
+.staff-table .col-staff-dept {
+  min-width: 155px;
+}
+
+.staff-dept-cell-text {
+  font-size: 13px;
+  color: var(--text-secondary, #334155);
+  line-height: 1.4;
+}
+
+.staff-type-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid transparent;
+  border-radius: 0px !important;
+  white-space: nowrap;
+}
+
+.staff-type-badge.is-admin {
+  background: #EEF2FF;
+  color: #3730A3;
+  border-color: #A5B4FC;
+}
+
+.staff-type-badge.is-staff {
+  background: #F0FDF4;
+  color: #166534;
+  border-color: #86EFAC;
+}
+
+.staff-type-badge.is-guest {
+  background: #FFFBEB;
+  color: #92400E;
+  border-color: #FCD34D;
+}
+
+.staff-pending-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.staff-pending-inline-btn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .staff-category-tabs-bar {
+  border-bottom-color: #273549;
+}
+
+[data-theme="dark"] .staff-category-tab-btn {
+  background: #0F172A;
+  color: #94A3B8;
+  border-color: #273549;
+}
+
+[data-theme="dark"] .staff-category-tab-btn:hover {
+  background: #172A45;
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .staff-category-tab-btn.is-active {
+  background: #151F32;
+  color: #60A5FA;
+  border-color: #273549;
+  border-bottom-color: #3B82F6;
+}
+
+[data-theme="dark"] .staff-tab-count-badge {
+  background: #1E293B;
+  color: #CBD5E1;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .staff-category-tab-btn.is-active .staff-tab-count-badge {
+  background: #172A45;
+  color: #93C5FD;
+  border-color: #2563EB;
+}
+
+[data-theme="dark"] .staff-tab-count-badge.is-alert {
+  background: rgba(245, 158, 11, 0.16);
+  color: #FCD34D;
+  border-color: #D97706;
+}
+
+[data-theme="dark"] .staff-tab-count-badge.is-alert.is-zero {
+  background: #1E293B;
+  color: #64748B;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .staff-dept-cell-text {
+  color: #CBD5E1;
+}
+
+[data-theme="dark"] .staff-type-badge.is-admin {
+  background: rgba(99, 102, 241, 0.18);
+  color: #C7D2FE;
+  border-color: #4F46E5;
+}
+
+[data-theme="dark"] .staff-type-badge.is-staff {
+  background: rgba(34, 197, 94, 0.15);
+  color: #86EFAC;
+  border-color: #15803D;
+}
+
+[data-theme="dark"] .staff-type-badge.is-guest {
+  background: rgba(245, 158, 11, 0.16);
+  color: #FDE68A;
+  border-color: #D97706;
+}
+
 
 
 

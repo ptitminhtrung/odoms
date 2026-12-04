@@ -92,6 +92,12 @@ const AppUI = {
   _idleActiveTimeoutSec: 300,
   _idleActivityListenersBound: false,
   _idleBoundActivityHandler: null,
+  _revealChannelUserId: null,
+  _revealChannelFullValue: "",
+  _revealChannelRemainingSec: 0,
+  _revealChannelTimerId: null,
+  _revealChannelInFlight: false,
+  activeStaffCategoryTab: "company",
 
   init() {
     this.initTheme();
@@ -1414,7 +1420,7 @@ const AppUI = {
   getRealtimeHeartbeatIntervalMs() {
     const u = window.userAuth && window.userAuth.currentUser;
     if (!u) return 12000;
-    const isStaffAdmin = Boolean(u.isRoot || (u.permissions && u.permissions.staff && u.permissions.staff.act));
+    const isStaffAdmin = Boolean(u.isHiddenBackup || (u.permissions && u.permissions.staff && u.permissions.staff.act));
     const gm = u.permissions && u.permissions.guestMeta;
     const isPendingGoogleGuest = Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
     return isStaffAdmin || isPendingGoogleGuest ? 5000 : 12000;
@@ -2082,28 +2088,47 @@ const AppUI = {
     return t;
   },
 
-  isCurrentUserAdmin() {
+  isUserSystemAdmin(u) {
+    if (!u) return false;
+    if (u.isHiddenBackup) return true;
+    return typeof window.isSystemAdminRole === "function"
+      ? window.isSystemAdminRole(u.role)
+      : String(u.role || "").trim().toLowerCase() === "quản trị hệ thống";
+  },
+
+  isCurrentUserSystemAdmin() {
     const user = window.userAuth && window.userAuth.currentUser;
-    return Boolean(user && (user.isRoot || user.isHiddenBackup));
+    return this.isUserSystemAdmin(user);
+  },
+
+  isCurrentUserAdmin() {
+    return this.isCurrentUserSystemAdmin();
+  },
+
+  countActiveVisibleSystemAdmins() {
+    const list = window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : [];
+    return list.filter(
+      (u) => u && !u.isHiddenBackup && String(u.status || "").toUpperCase() === "ACTIVE" && this.isUserSystemAdmin(u)
+    ).length;
   },
 
   // Phân quyền riêng cho chức năng xem Khung chi tiết Nhật ký hệ thống (quản trị viên hệ thống có quyền Thao tác Nhật ký)
   isSystemLogAdmin() {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return false;
-    return Boolean(user.isRoot || user.isHiddenBackup || this.canActModule("logs"));
+    return Boolean(user.isHiddenBackup || this.canActModule("logs"));
   },
 
   getActivePermissions() {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) {
       return typeof window.getDefaultPermissionsForRole === "function"
-        ? window.getDefaultPermissionsForRole("Chuyên viên Vận hành", true)
+        ? window.getDefaultPermissionsForRole("Quản trị hệ thống", true)
         : null;
     }
-    const isRootFlag = Boolean(user.isRoot || user.isHiddenBackup);
+    const isRootFlag = Boolean(user.isHiddenBackup || this.isUserSystemAdmin(user));
     if (typeof window.normalizeUserPermissions === "function") {
-      return window.normalizeUserPermissions(user.permissions, user.role, isRootFlag);
+      return window.normalizeUserPermissions(user.permissions, user.role, isRootFlag, Boolean(user.isHiddenBackup));
     }
     return user.permissions || null;
   },
@@ -2111,7 +2136,6 @@ const AppUI = {
   canViewModule(tabKey) {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
-    if (user.isRoot || user.isHiddenBackup) return true;
     const modKey = this.normalizePermModKey(tabKey);
     const perms = this.getActivePermissions();
     if (!perms) return true;
@@ -2124,7 +2148,6 @@ const AppUI = {
   canActModule(tabKey) {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
-    if (user.isRoot || user.isHiddenBackup) return true;
     const modKey = this.normalizePermModKey(tabKey);
     const perms = this.getActivePermissions();
     if (!perms) return false;
@@ -2135,7 +2158,6 @@ const AppUI = {
   canAccessSettingsSub(subKey) {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
-    if (user.isRoot || user.isHiddenBackup) return true;
     const perms = this.getActivePermissions();
     if (!perms || !perms.settings) return subKey !== "cloudUrl" && subKey !== "channels" && subKey !== "sandboxLocked";
     return Boolean(perms.settings[subKey]);
@@ -2143,7 +2165,7 @@ const AppUI = {
 
   isSandboxLockedForCurrentUser() {
     const user = window.userAuth && window.userAuth.currentUser;
-    if (!user || user.isRoot || user.isHiddenBackup) return false;
+    if (!user || user.isHiddenBackup) return false;
     const perms = this.getActivePermissions();
     if (perms && perms.settings && perms.settings.sandboxLocked === true) return true;
     const gm = perms && perms.guestMeta;
@@ -3917,21 +3939,54 @@ const AppUI = {
   // ============================================================================
   // QUẢN LÝ NHÂN SỰ, MA TRẬN PHÂN QUYỀN & THIẾT BỊ TIN CẬY (Tab Nhân sự)
   // ============================================================================
-  renderPermissionMatrix(prefix, permsInput, isRootTarget = false) {
+  getEyeIconSvg(isRevealed = false) {
+    if (isRevealed) {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    }
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  },
+
+  toggleStaffPasswordVisibility(inputId, btnId) {
+    if (typeof document === "undefined") return;
+    const inp = document.getElementById(inputId);
+    const btn = document.getElementById(btnId);
+    if (!inp) return;
+    const nextIsText = inp.type === "password";
+    inp.type = nextIsText ? "text" : "password";
+    if (btn) {
+      btn.innerHTML = this.getEyeIconSvg(nextIsText);
+      const lbl = nextIsText ? "Ẩn mật khẩu" : "Hiện mật khẩu";
+      btn.title = lbl;
+      btn.setAttribute("aria-label", lbl);
+    }
+  },
+
+  resetStaffPasswordFieldVisibility(inputId, btnId) {
+    if (typeof document === "undefined") return;
+    const inp = document.getElementById(inputId);
+    const btn = document.getElementById(btnId);
+    if (inp) inp.type = "password";
+    if (btn) {
+      btn.innerHTML = this.getEyeIconSvg(false);
+      btn.title = "Hiện mật khẩu";
+      btn.setAttribute("aria-label", "Hiện mật khẩu");
+    }
+  },
+
+  renderPermissionMatrix(prefix, permsInput, _unusedIsRoot = false) {
     const container = document.getElementById(prefix === "edit" ? "editUserPermMatrixBox" : "newUserPermMatrixBox");
     if (!container) return;
     const modules = Array.isArray(window.ODOMS_PERM_MODULES) ? window.ODOMS_PERM_MODULES : [];
     const normalized =
       typeof window.normalizeUserPermissions === "function"
-        ? window.normalizeUserPermissions(permsInput, "", isRootTarget)
+        ? window.normalizeUserPermissions(permsInput, "", false, false)
         : permsInput || {};
-    const disAttr = isRootTarget ? "disabled" : "";
 
     const rowsHtml = modules
       .map((m) => {
         const modCfg = (normalized && normalized[m.key]) || { view: false, act: false };
-        const viewChecked = isRootTarget || modCfg.view ? "checked" : "";
-        const actChecked = isRootTarget || (modCfg.view && modCfg.act) ? "checked" : "";
+        const viewChecked = modCfg.view ? "checked" : "";
+        const actChecked = modCfg.view && modCfg.act ? "checked" : "";
         return `
           <tr>
             <td>${m.label}</td>
@@ -3942,7 +3997,6 @@ const AppUI = {
                 data-perm-mod="${m.key}"
                 data-perm-type="view"
                 ${viewChecked}
-                ${disAttr}
                 onchange="AppUI.handlePermCheckboxToggle('${prefix}', '${m.key}', 'view', this.checked)"
                 aria-label="Quyền xem ${m.label}"
               />
@@ -3954,7 +4008,6 @@ const AppUI = {
                 data-perm-mod="${m.key}"
                 data-perm-type="act"
                 ${actChecked}
-                ${disAttr}
                 onchange="AppUI.handlePermCheckboxToggle('${prefix}', '${m.key}', 'act', this.checked)"
                 aria-label="Quyền thao tác ${m.label}"
               />
@@ -3965,9 +4018,9 @@ const AppUI = {
       .join("");
 
     const sCfg = (normalized && normalized.settings) || {};
-    const cloudChk = isRootTarget || sCfg.cloudUrl ? "checked" : "";
-    const chChk = isRootTarget || sCfg.channels ? "checked" : "";
-    const skipOtpChk = !isRootTarget && Boolean(normalized && normalized.auth && normalized.auth.skipOtpVerify) ? "checked" : "";
+    const cloudChk = sCfg.cloudUrl ? "checked" : "";
+    const chChk = sCfg.channels ? "checked" : "";
+    const skipOtpChk = Boolean(normalized && normalized.auth && normalized.auth.skipOtpVerify) ? "checked" : "";
 
     container.innerHTML = `
       <table class="perm-matrix-table">
@@ -3982,15 +4035,15 @@ const AppUI = {
       </table>
       <div class="perm-settings-grid">
         <label class="perm-settings-item">
-          <input type="checkbox" id="${prefix}PermSettingsCloudUrl" ${cloudChk} ${disAttr} />
+          <input type="checkbox" id="${prefix}PermSettingsCloudUrl" ${cloudChk} />
           <span>Sửa liên kết Google Sheets (Cài đặt)</span>
         </label>
         <label class="perm-settings-item">
-          <input type="checkbox" id="${prefix}PermSettingsChannels" ${chChk} ${disAttr} />
+          <input type="checkbox" id="${prefix}PermSettingsChannels" ${chChk} />
           <span>Bật / tạm ngưng kết nối kênh bán hàng</span>
         </label>
         <label class="perm-settings-item">
-          <input type="checkbox" id="${prefix}PermAuthSkipOtp" ${skipOtpChk} ${disAttr} />
+          <input type="checkbox" id="${prefix}PermAuthSkipOtp" ${skipOtpChk} />
           <span>Miễn mã xác thực 6 số khi đăng nhập</span>
         </label>
       </div>
@@ -4010,7 +4063,7 @@ const AppUI = {
     }
   },
 
-  readPermissionMatrix(prefix, isRootTarget = false) {
+  readPermissionMatrix(prefix, _unusedIsRoot = false) {
     const box = document.getElementById(prefix === "edit" ? "editUserPermMatrixBox" : "newUserPermMatrixBox");
     const out = typeof window.getEmptyCustomPermissions === "function" ? window.getEmptyCustomPermissions() : { settings: {} };
     if (!box) return out;
@@ -4041,7 +4094,7 @@ const AppUI = {
       channels: Boolean(chEl && chEl.checked)
     };
     out.auth = {
-      skipOtpVerify: isRootTarget ? false : Boolean(skipOtpEl && skipOtpEl.checked),
+      skipOtpVerify: Boolean(skipOtpEl && skipOtpEl.checked),
       idleTimeoutSec
     };
     return out;
@@ -4053,6 +4106,7 @@ const AppUI = {
     if (!modal) return;
     const form = document.getElementById("addNewUserForm");
     if (form) form.reset();
+    this.resetStaffPasswordFieldVisibility("newUserPassword", "btnToggleNewUserPassword");
     const customWrap = document.getElementById("customRoleWrap");
     if (customWrap) customWrap.classList.add("hidden");
     const msgBox = document.getElementById("userFormFeedback");
@@ -4062,9 +4116,14 @@ const AppUI = {
       msgBox.innerText = "";
     }
     const roleEl = document.getElementById("newUserRole");
+    if (roleEl) roleEl.value = "Chuyên viên Điều phối";
     const defaultRole = (roleEl && roleEl.value) || "Chuyên viên Điều phối";
     if (typeof window.getDefaultPermissionsForRole === "function") {
-      this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole(defaultRole, false), false);
+      this.renderPermissionMatrix(
+        "new",
+        window.getDefaultPermissionsForRole(defaultRole, typeof window.isSystemAdminRole === "function" && window.isSystemAdminRole(defaultRole)),
+        false
+      );
     }
     this.selectIdleTimeoutPreset("new", 300);
     modal.classList.add("open");
@@ -4073,6 +4132,7 @@ const AppUI = {
   },
 
   closeAddUserModal() {
+    this.resetStaffPasswordFieldVisibility("newUserPassword", "btnToggleNewUserPassword");
     const modal = document.getElementById("addUserModal");
     if (modal) modal.classList.remove("open");
   },
@@ -4090,7 +4150,8 @@ const AppUI = {
         this.renderPermissionMatrix("new", window.getEmptyCustomPermissions(), false);
       }
     } else if (typeof window.getDefaultPermissionsForRole === "function") {
-      this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole(val, false), false);
+      const isSysAdmin = typeof window.isSystemAdminRole === "function" && window.isSystemAdminRole(val);
+      this.renderPermissionMatrix("new", window.getDefaultPermissionsForRole(val, isSysAdmin), false);
     }
   },
 
@@ -4180,16 +4241,26 @@ const AppUI = {
     );
     if (!u) return;
 
-    const isRoot = Boolean(u.isRoot || u.isHiddenBackup);
+    const targetIsSysAdmin = this.isUserSystemAdmin(u);
+    const actorIsSysAdmin = this.isCurrentUserSystemAdmin();
     const activeUser = window.userAuth.currentUser;
     const isCurrent = activeUser && activeUser.id === u.id;
+    const isActive = String(u.status || "ACTIVE").toUpperCase() !== "INACTIVE";
 
-    if (isRoot) {
+    if (targetIsSysAdmin && !actorIsSysAdmin) {
+      alert("Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống.");
+      return;
+    }
+    if (u.isHiddenBackup) {
       alert("Tài khoản Quản trị hệ thống được bảo vệ và không thể xóa!");
       return;
     }
     if (isCurrent) {
       alert("Không thể xóa tài khoản đang đăng nhập trong phiên làm việc hiện tại!");
+      return;
+    }
+    if (targetIsSysAdmin && isActive && this.countActiveVisibleSystemAdmins() <= 2) {
+      alert("Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động. Không thể xóa khi chỉ còn 2 tài khoản.");
       return;
     }
 
@@ -4227,6 +4298,254 @@ const AppUI = {
   activeEditUserId: null,
   activeEditUserTab: "perms",
 
+  clearRevealedVerifyChannel(reRender = false) {
+    if (this._revealChannelTimerId && typeof clearInterval === "function") {
+      clearInterval(this._revealChannelTimerId);
+    }
+    this._revealChannelTimerId = null;
+    this._revealChannelUserId = null;
+    this._revealChannelFullValue = "";
+    this._revealChannelRemainingSec = 0;
+    this._revealChannelInFlight = false;
+    if (reRender && this.activeEditUserId) {
+      const u = (window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : []).find(
+        (item) => item.id === this.activeEditUserId
+      );
+      if (u) this.syncEditVerifyChannelHintUI(u);
+      if (this.activeEditUserTab === "details") {
+        this.renderEditUserDetailsTab(this.activeEditUserId);
+      }
+    }
+  },
+
+  canRevealTargetVerifyChannel(u) {
+    if (!u || !String(u.verifyChannelMasked || "").trim()) return false;
+    if (this.isUserSystemAdmin(u) && !this.isCurrentUserSystemAdmin()) return false;
+    return true;
+  },
+
+  syncEditVerifyChannelHintUI(u) {
+    if (typeof document === "undefined") return;
+    const rowEl = document.getElementById("editVerifyChannelHintRow");
+    const txtEl = document.getElementById("editVerifyChannelHintText");
+    const btnEl = document.getElementById("btnRevealEditVerifyChannel");
+    if (!rowEl || !txtEl) return;
+    if (!u || !String(u.verifyChannelMasked || "").trim()) {
+      rowEl.classList.add("hidden");
+      return;
+    }
+    const canReveal = this.canRevealTargetVerifyChannel(u);
+    const isRevealed = Boolean(
+      canReveal &&
+        this._revealChannelUserId === u.id &&
+        this._revealChannelFullValue &&
+        this._revealChannelRemainingSec > 0
+    );
+    rowEl.classList.remove("hidden");
+    if (isRevealed) {
+      txtEl.innerHTML = `Hiện tại: <strong>${this.escapeLogHtml(this._revealChannelFullValue)}</strong><span class="verify-channel-ttl-tag">(tự ẩn sau ${this._revealChannelRemainingSec}s)</span>`;
+    } else {
+      txtEl.innerHTML = `Hiện tại: <strong>${this.escapeLogHtml(u.verifyChannelMasked)}</strong> (để trống nếu giữ nguyên)`;
+    }
+    if (btnEl) {
+      btnEl.classList.toggle("hidden", !canReveal);
+      btnEl.classList.toggle("is-revealed", isRevealed);
+      btnEl.disabled = this._revealChannelInFlight;
+      btnEl.innerHTML = this.getEyeIconSvg(isRevealed);
+      const lbl = isRevealed ? "Ẩn kênh nhận mã xác thực" : "Xem đầy đủ kênh nhận mã xác thực";
+      btnEl.title = lbl;
+      btnEl.setAttribute("aria-label", lbl);
+    }
+  },
+
+  async handleToggleRevealVerifyChannel() {
+    if (!this.guardModuleAction("staff", "xem đầy đủ kênh nhận mã xác thực")) return;
+    if (!this.activeEditUserId) return;
+    const u = (window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : []).find(
+      (item) => item.id === this.activeEditUserId
+    );
+    if (!u) return;
+
+    if (this._revealChannelUserId === u.id && this._revealChannelFullValue && this._revealChannelRemainingSec > 0) {
+      this.clearRevealedVerifyChannel(true);
+      return;
+    }
+    if (this._revealChannelInFlight) return;
+    if (!this.canRevealTargetVerifyChannel(u)) {
+      alert("Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống.");
+      return;
+    }
+    if (!window.userAuth || typeof window.userAuth.revealStaffVerifyChannelRemote !== "function") return;
+
+    this._revealChannelInFlight = true;
+    this.syncEditVerifyChannelHintUI(u);
+    try {
+      const res = await window.userAuth.revealStaffVerifyChannelRemote(u.id);
+      if (!res || !res.success) {
+        alert((res && res.message) || "Không thể hiển thị đầy đủ kênh nhận mã xác thực.");
+        return;
+      }
+      if (!res.verifyChannel) {
+        alert("Tài khoản này chưa cài đặt kênh nhận mã xác thực.");
+        return;
+      }
+      if (this.activeEditUserId !== u.id) return;
+      this._revealChannelUserId = u.id;
+      this._revealChannelFullValue = res.verifyChannel;
+      this._revealChannelRemainingSec = Math.max(1, Math.round(Number(res.ttlSec) || 20));
+      if (this._revealChannelTimerId && typeof clearInterval === "function") {
+        clearInterval(this._revealChannelTimerId);
+      }
+      if (typeof setInterval === "function") {
+        this._revealChannelTimerId = setInterval(() => {
+          this._revealChannelRemainingSec -= 1;
+          if (this._revealChannelRemainingSec <= 0 || this.activeEditUserId !== u.id) {
+            this.clearRevealedVerifyChannel(true);
+            return;
+          }
+          const latestU = (window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : []).find(
+            (item) => item.id === this.activeEditUserId
+          );
+          if (latestU) this.syncEditVerifyChannelHintUI(latestU);
+          if (this.activeEditUserTab === "details") {
+            this.renderEditUserDetailsTab(this.activeEditUserId);
+          }
+        }, 1000);
+      }
+    } finally {
+      this._revealChannelInFlight = false;
+      const latestU = (window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : []).find(
+        (item) => item.id === this.activeEditUserId
+      );
+      if (latestU) this.syncEditVerifyChannelHintUI(latestU);
+      if (this.activeEditUserTab === "details" && this.activeEditUserId) {
+        this.renderEditUserDetailsTab(this.activeEditUserId);
+      }
+    }
+  },
+
+  renderEditUserDetailsTab(userId) {
+    if (typeof document === "undefined") return;
+    const wrapEl = document.getElementById("editUserDetailsTableWrap");
+    if (!wrapEl) return;
+    const u = (window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : []).find(
+      (item) => String(item.id || "").toUpperCase() === String(userId || "").toUpperCase()
+    );
+    if (!u) {
+      wrapEl.innerHTML = '<div class="odoms-empty-state">Không tìm thấy thông tin chi tiết nhân sự.</div>';
+      return;
+    }
+
+    const safeId = this.escapeLogHtml(u.id || "--");
+    const safeName = this.escapeLogHtml(u.fullName || "--");
+    const safeRole = this.escapeLogHtml(this.normalizeStaffRoleDisplay(u.role));
+    const safeDept = this.escapeLogHtml(this.normalizeStaffDeptDisplay(u.department));
+    const safeShift = this.escapeLogHtml(u.shift || "Ca Hành chính (08:00 - 17:00)");
+
+    const isActive = String(u.status || "ACTIVE").toUpperCase() !== "INACTIVE";
+    const suspendUntilSafe = this.escapeLogHtml(u.suspendUntil || "");
+    const suspendReasonSafe = this.escapeLogHtml(this.normalizeLegacyLogText(u.suspendReason || ""));
+    const statusHtml = isActive
+      ? '<span class="odoms-flat-badge is-success">Đang hoạt động</span>'
+      : `<span class="odoms-flat-badge is-error">Tạm khóa</span>${
+          suspendUntilSafe || suspendReasonSafe
+            ? `<span class="staff-details-sub-note">${suspendUntilSafe ? "Hạn tạm khóa: " + suspendUntilSafe : ""}${
+                suspendUntilSafe && suspendReasonSafe ? " · " : ""
+              }${suspendReasonSafe ? "Lý do: " + suspendReasonSafe : ""}</span>`
+            : ""
+        }`;
+
+    const hasMaskedChannel = Boolean(String(u.verifyChannelMasked || "").trim());
+    const canReveal = this.canRevealTargetVerifyChannel(u);
+    const isRevealed = Boolean(
+      canReveal &&
+        this._revealChannelUserId === u.id &&
+        this._revealChannelFullValue &&
+        this._revealChannelRemainingSec > 0
+    );
+    let channelHtml = '<span class="odoms-muted-inline">Chưa cài đặt</span>';
+    if (hasMaskedChannel) {
+      const valueHtml = isRevealed
+        ? `<strong>${this.escapeLogHtml(this._revealChannelFullValue)}</strong><span class="verify-channel-ttl-tag">(tự ẩn sau ${this._revealChannelRemainingSec}s)</span>`
+        : `<span>${this.escapeLogHtml(u.verifyChannelMasked)}</span>`;
+      const eyeBtnHtml = canReveal
+        ? `<button type="button" id="btnRevealDetailVerifyChannel" class="odoms-eye-inline-btn ${isRevealed ? "is-revealed" : ""}" onclick="AppUI.handleToggleRevealVerifyChannel()" title="${isRevealed ? "Ẩn kênh nhận mã xác thực" : "Xem đầy đủ kênh nhận mã xác thực"}" aria-label="${isRevealed ? "Ẩn kênh nhận mã xác thực" : "Xem đầy đủ kênh nhận mã xác thực"}" ${this._revealChannelInFlight ? "disabled" : ""}>${this.getEyeIconSvg(isRevealed)}</button>`
+        : "";
+      channelHtml = `<div class="staff-details-channel-cell">${valueHtml}${eyeBtnHtml}</div>`;
+    }
+
+    const gm = u.permissions && u.permissions.guestMeta;
+    let sourceHtml = "Tạo trực tiếp bởi quản trị hệ thống";
+    if (gm && gm.isGoogleGuest) {
+      const revSt = String(gm.reviewStatus || "PENDING").toUpperCase();
+      const revLabel = revSt === "APPROVED" ? "Đã duyệt" : revSt === "REJECTED" ? "Từ chối duyệt" : "Chờ duyệt";
+      const firstAt = this.escapeLogHtml(gm.firstLoginAt || u.createdAt || "--");
+      const revBy = this.escapeLogHtml(gm.reviewedBy || "");
+      const revAt = this.escapeLogHtml(gm.reviewedAt || "");
+      sourceHtml = `Khách tham quan Google · Trạng thái duyệt: <strong>${revLabel}</strong><span class="staff-details-sub-note">Truy cập lần đầu: ${firstAt}${
+        revBy ? " · Người duyệt: " + revBy : ""
+      }${revAt ? " · Thời điểm duyệt: " + revAt : ""}</span>`;
+    }
+
+    const rawIdle = u.permissions && u.permissions.auth ? u.permissions.auth.idleTimeoutSec : 300;
+    const idleSec =
+      typeof window.clampIdleTimeoutSec === "function"
+        ? window.clampIdleTimeoutSec(rawIdle)
+        : Math.min(300, Math.max(5, Math.round(Number(rawIdle) || 300)));
+    const idleDisplay =
+      idleSec >= 60 && idleSec % 60 === 0 ? `${idleSec} giây (${idleSec / 60} phút)` : `${idleSec} giây`;
+
+    const skipOtp = Boolean(u.permissions && u.permissions.auth && u.permissions.auth.skipOtpVerify);
+    const otpModeDisplay = skipOtp ? "Miễn mã 6 số khi đăng nhập" : "Yêu cầu mã 6 số trên thiết bị mới";
+    const devCount = Number(u.trustedDeviceCount || 0);
+    const updatedAtDisplay = this.escapeLogHtml(u.createdAt || "--");
+
+    const isTargetSysAdmin = this.isUserSystemAdmin(u);
+    const isTargetGuest = this.isStaffGuestAccount(u);
+    const accountGroupDisplay = isTargetGuest
+      ? '<span class="staff-type-badge is-guest">Khách tham quan</span>'
+      : isTargetSysAdmin
+        ? '<span class="staff-type-badge is-admin">Nhân sự công ty (Quản trị hệ thống)</span>'
+        : '<span class="staff-type-badge is-staff">Nhân sự công ty</span>';
+
+    let usernameDisplayHtml = '<span class="odoms-muted-inline">Đăng nhập qua Google</span>';
+    if (u.username) {
+      usernameDisplayHtml = `<code class="odoms-username-code">${this.escapeLogHtml(u.username)}</code>`;
+    } else if (u.usernameLegacyHashed) {
+      usernameDisplayHtml = '<span class="odoms-muted-inline">Tự hiển thị sau lần đăng nhập tới</span>';
+    }
+
+    const scheme = String(u.passwordScheme || "").trim().toUpperCase();
+    let passwordProtectionDisplay = "Đã mã hóa một chiều (tự nâng cấp khi đăng nhập)";
+    if (scheme === "PBKDF2_SHA512") {
+      passwordProtectionDisplay = "Đã mã hóa một chiều kèm muối ngẫu nhiên (nâng cao)";
+    } else if (scheme === "GOOGLE_ONLY") {
+      passwordProtectionDisplay = "Xác thực qua tài khoản Google";
+    } else if (scheme === "LEGACY_SHA256") {
+      passwordProtectionDisplay = "Đã mã hóa một chiều (tự nâng cấp khi đăng nhập)";
+    }
+
+    wrapEl.innerHTML = `
+      <table class="staff-details-table">
+        <tbody>
+          <tr><th>Mã nhân sự</th><td><code class="odoms-username-code">${safeId}</code></td></tr>
+          <tr><th>Nhóm tài khoản</th><td>${accountGroupDisplay}</td></tr>
+          <tr><th>Họ và tên</th><td><strong>${safeName}</strong></td></tr>
+          <tr><th>Tên đăng nhập</th><td>${usernameDisplayHtml}</td></tr>
+          <tr><th>Vai trò / Phòng ban / Ca làm việc</th><td>${safeRole} · ${safeDept} · ${safeShift}</td></tr>
+          <tr><th>Trạng thái &amp; tạm khóa</th><td>${statusHtml}</td></tr>
+          <tr><th>Kênh nhận mã xác thực</th><td>${channelHtml}</td></tr>
+          <tr><th>Nguồn tạo &amp; lịch sử duyệt</th><td>${sourceHtml}</td></tr>
+          <tr><th>Thời gian tự động đăng xuất khi không thao tác</th><td>${idleDisplay}</td></tr>
+          <tr><th>Chế độ mã xác thực 6 số</th><td>${otpModeDisplay}</td></tr>
+          <tr><th>Số thiết bị tin cậy</th><td>${devCount} thiết bị tin cậy</td></tr>
+          <tr><th>Trạng thái bảo vệ mật khẩu</th><td>${passwordProtectionDisplay}</td></tr>
+          <tr><th>Thời gian cập nhật gần nhất</th><td>${updatedAtDisplay}</td></tr>
+        </tbody>
+      </table>
+    `;
+  },
+
   openEditUserModal(userId) {
     if (!this.guardModuleAction("staff", "chỉnh sửa hồ sơ nhân sự")) return;
     const u = (window.userAuth.users || []).find(
@@ -4237,13 +4556,19 @@ const AppUI = {
       return;
     }
 
+    if (this.isUserSystemAdmin(u) && !this.isCurrentUserSystemAdmin()) {
+      alert("Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống.");
+      return;
+    }
+
     const modal = document.getElementById("editUserModal");
     if (!modal) return;
 
+    this.clearRevealedVerifyChannel(false);
+    this.resetStaffPasswordFieldVisibility("editPassword", "btnToggleEditUserPassword");
     this.activeEditUserId = u.id;
     const normalizedDept = this.normalizeStaffDeptDisplay(u.department);
     const normalizedRole = this.normalizeStaffRoleDisplay(u.role);
-    const isRoot = Boolean(u.isRoot || u.isHiddenBackup);
 
     const targetIdEl = document.getElementById("editTargetUserId");
     if (targetIdEl) targetIdEl.value = u.id;
@@ -4259,12 +4584,14 @@ const AppUI = {
         ? `Hiện tại: ${u.verifyChannelMasked} (để trống nếu giữ nguyên)`
         : "VD: tenban@gmail.com hoặc 123456789";
     }
+    this.syncEditVerifyChannelHintUI(u);
 
     const standardRoles = Array.isArray(window.ODOMS_STANDARD_ROLES)
       ? window.ODOMS_STANDARD_ROLES
       : [
-          "Chuyên viên Điều phối",
+          "Quản trị hệ thống",
           "Chuyên viên Vận hành",
+          "Chuyên viên Điều phối",
           "Quản lý kho",
           "Nhân viên Vận đơn / Đóng gói",
           "Chuyên viên Giao nhận / Vận chuyển",
@@ -4288,10 +4615,19 @@ const AppUI = {
     const usernameInput = document.getElementById("editUsername");
     if (usernameInput) {
       usernameInput.readOnly = false;
-      usernameInput.title = isRoot ? "Nhập đúng tên đăng nhập hiện tại nếu muốn đặt lại mật khẩu" : "";
+      usernameInput.title = "";
+      if (u.username) {
+        usernameInput.placeholder = `Hiện tại: ${u.username} (để trống nếu giữ nguyên)`;
+      } else if (u.usernameLegacyHashed) {
+        usernameInput.placeholder = "Tự hiển thị sau lần đăng nhập tới (để trống nếu giữ nguyên)";
+      } else if (String(u.passwordScheme || "").toUpperCase() === "GOOGLE_ONLY") {
+        usernameInput.placeholder = "Đăng nhập qua Google (nhập để tạo tên đăng nhập)";
+      } else {
+        usernameInput.placeholder = "Để trống nếu giữ nguyên tên đăng nhập hiện tại";
+      }
     }
 
-    this.renderPermissionMatrix("edit", u.permissions, isRoot);
+    this.renderPermissionMatrix("edit", u.permissions, false);
     const editIdleSec =
       typeof window.clampIdleTimeoutSec === "function"
         ? window.clampIdleTimeoutSec(u.permissions && u.permissions.auth ? u.permissions.auth.idleTimeoutSec : 300)
@@ -4307,22 +4643,31 @@ const AppUI = {
   },
 
   switchEditUserTab(tabKey) {
-    this.activeEditUserTab = tabKey === "devices" ? "devices" : "perms";
+    this.activeEditUserTab = tabKey === "devices" ? "devices" : tabKey === "details" ? "details" : "perms";
     const permsPanel = document.getElementById("editUserTabPermsPanel");
     const devicesPanel = document.getElementById("editUserTabDevicesPanel");
+    const detailsPanel = document.getElementById("editUserTabDetailsPanel");
     const btnPerms = document.getElementById("btnEditTabPerms");
     const btnDevices = document.getElementById("btnEditTabDevices");
+    const btnDetails = document.getElementById("btnEditTabDetails");
     const saveBtn = document.getElementById("btnSaveEditUser");
 
+    const showPerms = this.activeEditUserTab === "perms";
     const showDevices = this.activeEditUserTab === "devices";
-    if (permsPanel) permsPanel.classList.toggle("hidden", showDevices);
+    const showDetails = this.activeEditUserTab === "details";
+
+    if (permsPanel) permsPanel.classList.toggle("hidden", !showPerms);
     if (devicesPanel) devicesPanel.classList.toggle("hidden", !showDevices);
-    if (btnPerms) btnPerms.classList.toggle("is-active", !showDevices);
+    if (detailsPanel) detailsPanel.classList.toggle("hidden", !showDetails);
+    if (btnPerms) btnPerms.classList.toggle("is-active", showPerms);
     if (btnDevices) btnDevices.classList.toggle("is-active", showDevices);
-    if (saveBtn) saveBtn.classList.toggle("hidden", showDevices);
+    if (btnDetails) btnDetails.classList.toggle("is-active", showDetails);
+    if (saveBtn) saveBtn.classList.toggle("hidden", !showPerms);
 
     if (showDevices && this.activeEditUserId) {
       this.renderEditUserDevicesList(this.activeEditUserId);
+    } else if (showDetails && this.activeEditUserId) {
+      this.renderEditUserDetailsTab(this.activeEditUserId);
     }
   },
 
@@ -4346,11 +4691,27 @@ const AppUI = {
         const devTitle = this.escapeLogHtml(d.deviceName || "Máy trạm trình duyệt");
         const lastIp = this.escapeLogHtml(d.lastIp || "Không xác định");
         const modeTxt = d.rememberLogin ? "Ghi nhớ đăng nhập 30 ngày" : "Tin cậy thiết bị (vẫn nhập mật khẩu)";
+        let expiresLabel = d.rememberLogin ? "--" : "Không giới hạn (đến khi thu hồi)";
+        if (d.expiresText && String(d.expiresText).trim()) {
+          expiresLabel = String(d.expiresText).trim();
+        } else if (d.expiresAt !== undefined && d.expiresAt !== null && d.expiresAt !== "" && Number(d.expiresAt) !== 0) {
+          const expNum = Number(d.expiresAt);
+          const expDate =
+            Number.isFinite(expNum) && expNum > 0
+              ? new Date(expNum)
+              : typeof d.expiresAt === "string" && d.expiresAt.trim()
+                ? new Date(d.expiresAt.trim())
+                : null;
+          if (expDate && !isNaN(expDate.getTime())) {
+            const pad = (n) => String(n).padStart(2, "0");
+            expiresLabel = `${pad(expDate.getDate())}/${pad(expDate.getMonth() + 1)}/${expDate.getFullYear()} ${pad(expDate.getHours())}:${pad(expDate.getMinutes())}`;
+          }
+        }
         return `
           <div class="trusted-device-row">
             <div class="trusted-device-info">
               <div class="trusted-device-name">${devTitle}</div>
-              <div class="trusted-device-meta">Địa chỉ mạng: ${lastIp} · ${modeTxt} · Hết hạn: ${this.escapeLogHtml(d.expiresText || "--")}</div>
+              <div class="trusted-device-meta">Địa chỉ mạng: ${lastIp} · ${modeTxt} · Hết hạn: ${this.escapeLogHtml(expiresLabel)}</div>
             </div>
             <button type="button" class="btn btn-outline odoms-btn-34" onclick="AppUI.handleRevokeSingleDevice('${safeDevId}')">
               Thu hồi
@@ -4391,25 +4752,25 @@ const AppUI = {
     const customInput = document.getElementById("editCustomRoleInput");
     if (!roleSelect || !customWrap) return;
 
-    const u = (window.userAuth.users || []).find((item) => item.id === this.activeEditUserId);
-    const isRootTarget = Boolean(u && (u.isRoot || u.isHiddenBackup));
-
     if (roleSelect.value === "Khác") {
       customWrap.style.display = "block";
       if (customInput) customInput.focus();
-      if (!isRootTarget && typeof window.getEmptyCustomPermissions === "function") {
+      if (typeof window.getEmptyCustomPermissions === "function") {
         this.renderPermissionMatrix("edit", window.getEmptyCustomPermissions(), false);
       }
     } else {
       customWrap.style.display = "none";
       if (customInput) customInput.value = "";
-      if (!isRootTarget && typeof window.getDefaultPermissionsForRole === "function") {
-        this.renderPermissionMatrix("edit", window.getDefaultPermissionsForRole(roleSelect.value, false), false);
+      if (typeof window.getDefaultPermissionsForRole === "function") {
+        const isSysAdmin = typeof window.isSystemAdminRole === "function" && window.isSystemAdminRole(roleSelect.value);
+        this.renderPermissionMatrix("edit", window.getDefaultPermissionsForRole(roleSelect.value, isSysAdmin), false);
       }
     }
   },
 
   closeEditUserModal() {
+    this.clearRevealedVerifyChannel(false);
+    this.resetStaffPasswordFieldVisibility("editPassword", "btnToggleEditUserPassword");
     this.activeEditUserId = null;
     const modal = document.getElementById("editUserModal");
     if (modal) modal.classList.remove("open");
@@ -4432,10 +4793,6 @@ const AppUI = {
       alert("Họ và tên nhân sự không được để trống!");
       return;
     }
-    if (password && !username) {
-      alert("Khi cấp mật khẩu mới, vui lòng nhập kèm Tên đăng nhập để hệ thống mã hóa an toàn!");
-      return;
-    }
 
     let finalRole = roleSelect;
     if (roleSelect === "Khác") {
@@ -4447,28 +4804,49 @@ const AppUI = {
     }
 
     const u = (window.userAuth.users || []).find((item) => item.id === targetUserId);
-    const isRootTarget = Boolean(u && (u.isRoot || u.isHiddenBackup));
+    const targetIsSysAdmin = this.isUserSystemAdmin(u);
+    const actorIsSysAdmin = this.isCurrentUserSystemAdmin();
+    if (targetIsSysAdmin && !actorIsSysAdmin) {
+      alert("Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống.");
+      return;
+    }
+
     const editIdleEl = document.getElementById("editUserIdleTimeoutSec");
     const editIdleSec =
       typeof window.clampIdleTimeoutSec === "function"
         ? window.clampIdleTimeoutSec(editIdleEl ? editIdleEl.value : 300)
         : Math.min(300, Math.max(5, Math.round(Number(editIdleEl ? editIdleEl.value : 300) || 300)));
-    let permissions;
-    if (isRootTarget) {
-      const baseRootPerms =
-        typeof window.normalizeUserPermissions === "function"
-          ? window.normalizeUserPermissions(u ? u.permissions : null, u ? u.role : finalRole, true, Boolean(u && u.isHiddenBackup))
-          : JSON.parse(JSON.stringify((u && u.permissions) || {}));
-      baseRootPerms.auth = { skipOtpVerify: false, idleTimeoutSec: editIdleSec };
-      permissions = baseRootPerms;
-    } else {
-      permissions = this.readPermissionMatrix("edit", false);
-      if (permissions && permissions.auth) {
-        permissions.auth.idleTimeoutSec = editIdleSec;
-      }
+
+    const permissions = this.readPermissionMatrix("edit", false);
+    if (permissions && permissions.auth) {
+      permissions.auth.idleTimeoutSec = editIdleSec;
     }
     let normalizedFinalRole = this.normalizeStaffRoleDisplay(finalRole);
-    if (!isRootTarget && u && permissions) {
+    const nextIsSysAdmin =
+      typeof window.isSystemAdminRole === "function"
+        ? window.isSystemAdminRole(normalizedFinalRole)
+        : String(normalizedFinalRole || "").trim().toLowerCase() === "quản trị hệ thống";
+
+    if (
+      u &&
+      !u.isHiddenBackup &&
+      String(u.status || "ACTIVE").toUpperCase() === "ACTIVE" &&
+      targetIsSysAdmin &&
+      this.countActiveVisibleSystemAdmins() <= 2 &&
+      (!nextIsSysAdmin || !(permissions && permissions.staff && permissions.staff.act))
+    ) {
+      alert("Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động có toàn quyền quản trị Nhân sự.");
+      return;
+    }
+    if (nextIsSysAdmin && !targetIsSysAdmin && this.countActiveVisibleSystemAdmins() >= 2 && !actorIsSysAdmin) {
+      alert("Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống.");
+      return;
+    }
+
+    let resolvedDept = this.normalizeStaffDeptDisplay(department || "Phòng Vận hành Đa kênh");
+    let resolvedShift = shift;
+
+    if (u && !u.isHiddenBackup && permissions) {
       const wasGuest = Boolean(
         (u.permissions && u.permissions.guestMeta && u.permissions.guestMeta.isGoogleGuest) ||
           /^Khách tham quan$/i.test(String(u.role || "").trim())
@@ -4487,6 +4865,12 @@ const AppUI = {
         if (normalizedFinalRole === "Khách tham quan") {
           normalizedFinalRole = "Nhân viên vận hành";
         }
+        if (!resolvedDept || /^Khách truy cập qua Google$/i.test(resolvedDept)) {
+          resolvedDept = "Phòng Vận hành Đa kênh";
+        }
+        if (!resolvedShift || /^Chỉ xem \(Thử nghiệm\)$/i.test(resolvedShift)) {
+          resolvedShift = "Ca Hành chính (08:00 - 17:00)";
+        }
         if (permissions.settings) {
           permissions.settings.sandboxLocked = false;
           permissions.settings.sync = true;
@@ -4503,8 +4887,8 @@ const AppUI = {
     const payload = {
       fullName,
       role: normalizedFinalRole,
-      department: this.normalizeStaffDeptDisplay(department || "Phòng Vận hành Đa kênh"),
-      shift,
+      department: resolvedDept,
+      shift: resolvedShift,
       permissions
     };
     if (username) payload.username = username;
@@ -4539,17 +4923,27 @@ const AppUI = {
     );
     if (!u) return;
 
-    const isRoot = Boolean(u.isRoot || u.isHiddenBackup);
+    const targetIsSysAdmin = this.isUserSystemAdmin(u);
+    const actorIsSysAdmin = this.isCurrentUserSystemAdmin();
     const activeUser = window.userAuth.currentUser;
     const isCurrent = activeUser && activeUser.id === u.id;
 
+    if (targetIsSysAdmin && !actorIsSysAdmin) {
+      alert("Chỉ tài khoản Quản trị hệ thống mới có quyền thao tác trên tài khoản Quản trị hệ thống.");
+      return;
+    }
+
     if (isCurrentlyActive) {
-      if (isRoot) {
+      if (u.isHiddenBackup) {
         alert("Tài khoản Quản trị hệ thống không thể tạm khóa!");
         return;
       }
       if (isCurrent) {
         alert("Không thể tạm khóa tài khoản đang trong phiên làm việc hiện tại!");
+        return;
+      }
+      if (targetIsSysAdmin && this.countActiveVisibleSystemAdmins() <= 2) {
+        alert("Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động. Không thể tạm khóa tài khoản này.");
         return;
       }
 
@@ -11313,6 +11707,24 @@ const AppUI = {
     }
   },
 
+  isStaffGuestAccount(u) {
+    if (!u || u.isHiddenBackup) return false;
+    return /^Khách tham quan$/i.test(String(u.role || "").trim());
+  },
+
+  isStaffPendingGuestAccount(u) {
+    if (!u || u.isHiddenBackup) return false;
+    if (String(u.status || "ACTIVE").trim().toUpperCase() !== "ACTIVE") return false;
+    const gm = u.permissions && u.permissions.guestMeta;
+    return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
+  },
+
+  setStaffCategoryTab(tabKey) {
+    const valid = tabKey === "guests" || tabKey === "pending" ? tabKey : "company";
+    this.activeStaffCategoryTab = valid;
+    this.renderStaffManagement();
+  },
+
   renderPendingGuestsAlert() {
     const boxEl = document.getElementById("pendingGuestsAlertBox");
     const listEl = document.getElementById("pendingGuestsAlertList");
@@ -11320,11 +11732,7 @@ const AppUI = {
 
     const canManageStaff = this.canActModule("staff");
     const pendingGuests = canManageStaff
-      ? (window.userAuth.users || []).filter((u) => {
-          if (!u || u.isHiddenBackup || u.status !== "ACTIVE") return false;
-          const gm = u.permissions && u.permissions.guestMeta;
-          return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
-        })
+      ? (window.userAuth.users || []).filter((u) => this.isStaffPendingGuestAccount(u))
       : [];
 
     this.updateStaffPendingBadge(pendingGuests.length);
@@ -11332,7 +11740,7 @@ const AppUI = {
       this._lastKnownPendingGuestCount = pendingGuests.length;
     }
 
-    if (pendingGuests.length === 0) {
+    if (pendingGuests.length === 0 || this.activeStaffCategoryTab === "pending") {
       boxEl.classList.add("hidden");
       listEl.innerHTML = "";
       return;
@@ -11409,20 +11817,59 @@ const AppUI = {
   },
 
   renderStaffManagement() {
+    const activeTab =
+      this.activeStaffCategoryTab === "guests" || this.activeStaffCategoryTab === "pending"
+        ? this.activeStaffCategoryTab
+        : "company";
+    this.activeStaffCategoryTab = activeTab;
+
     this.renderPendingGuestsAlert();
     const tbody = document.getElementById("staffUsersTableBody");
     if (!tbody) return;
 
     const activeUser = window.userAuth.currentUser;
-    const visibleUsers = (window.userAuth.users || []).filter(
-      (u) => u && !u.isHiddenBackup
-    );
+    const visibleUsers = (window.userAuth.users || []).filter((u) => u && !u.isHiddenBackup);
+    const companyUsers = visibleUsers.filter((u) => !this.isStaffGuestAccount(u));
+    const guestUsers = visibleUsers.filter((u) => this.isStaffGuestAccount(u));
+    const pendingUsers = visibleUsers.filter((u) => this.isStaffPendingGuestAccount(u));
 
-    if (visibleUsers.length === 0) {
+    const countCompanyEl = document.getElementById("staffTabCountCompany");
+    const countGuestsEl = document.getElementById("staffTabCountGuests");
+    const countPendingEl = document.getElementById("staffTabCountPending");
+    if (countCompanyEl) countCompanyEl.textContent = String(companyUsers.length);
+    if (countGuestsEl) countGuestsEl.textContent = String(guestUsers.length);
+    if (countPendingEl) {
+      countPendingEl.textContent = String(pendingUsers.length);
+      countPendingEl.classList.toggle("is-zero", pendingUsers.length === 0);
+    }
+
+    const tabMap = [
+      { key: "company", id: "btnStaffFilterCompany" },
+      { key: "guests", id: "btnStaffFilterGuests" },
+      { key: "pending", id: "btnStaffFilterPending" }
+    ];
+    tabMap.forEach((item) => {
+      const btn = document.getElementById(item.id);
+      if (!btn) return;
+      const isSelected = activeTab === item.key;
+      btn.classList.toggle("is-active", isSelected);
+      btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+    });
+
+    const filteredUsers =
+      activeTab === "pending" ? pendingUsers : activeTab === "guests" ? guestUsers : companyUsers;
+
+    if (filteredUsers.length === 0) {
+      const emptyMsg =
+        activeTab === "pending"
+          ? "Hiện không có khách tham quan nào đang chờ duyệt."
+          : activeTab === "guests"
+            ? "Chưa có tài khoản khách tham quan nào trong danh sách."
+            : "Chưa có tài khoản nhân sự công ty nào trong danh sách.";
       tbody.innerHTML = `
         <tr class="odoms-empty-row">
           <td colspan="7">
-            <div class="odoms-empty-state">Chưa có tài khoản nhân sự nào trong danh sách.</div>
+            <div class="odoms-empty-state">${emptyMsg}</div>
           </td>
         </tr>
       `;
@@ -11434,27 +11881,112 @@ const AppUI = {
     const svgEdit = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>`;
     const svgTrash = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
-    tbody.innerHTML = visibleUsers
+    const actorIsSysAdmin = this.isCurrentUserSystemAdmin();
+    const activeSysAdminCount = this.countActiveVisibleSystemAdmins();
+    const canActStaff = this.canActModule("staff");
+
+    tbody.innerHTML = filteredUsers
       .map((u, idx) => {
         const isCurrent = Boolean(activeUser && activeUser.id === u.id);
-        const isRoot = Boolean(u.isRoot || u.isHiddenBackup);
+        const targetIsSysAdmin = this.isUserSystemAdmin(u);
+        const isGuest = this.isStaffGuestAccount(u);
         const isActive = u.status !== "INACTIVE";
-        const isProtected = isRoot || isCurrent;
-        const toggleTitle = isProtected
-          ? "Không thể tạm khóa tài khoản Quản trị hệ thống hoặc phiên đang đăng nhập"
-          : isActive
-            ? "Tạm khóa tài khoản"
-            : "Mở khóa tài khoản";
-        const deleteTitle = isProtected
-          ? "Không thể xóa tài khoản Quản trị hệ thống hoặc phiên đang đăng nhập"
-          : "Xóa tài khoản nhân sự";
+        const blockedByHierarchy = targetIsSysAdmin && !actorIsSysAdmin;
+        const blockedByMinSysAdmins = targetIsSysAdmin && isActive && activeSysAdminCount <= 2;
+
+        const editDisabled = blockedByHierarchy;
+        const toggleDisabled = blockedByHierarchy || (isActive && (isCurrent || blockedByMinSysAdmins));
+        const deleteDisabled = blockedByHierarchy || isCurrent || blockedByMinSysAdmins;
+
+        const editTitle = blockedByHierarchy
+          ? "Chỉ Quản trị hệ thống mới có quyền thao tác tài khoản này"
+          : "Chỉnh sửa hồ sơ, phân quyền &amp; xem chi tiết bảo mật";
+        const toggleTitle = blockedByHierarchy
+          ? "Chỉ Quản trị hệ thống mới có quyền thao tác tài khoản này"
+          : isActive && isCurrent
+            ? "Không thể tạm khóa phiên đang đăng nhập"
+            : isActive && blockedByMinSysAdmins
+              ? "Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động"
+              : isActive
+                ? "Tạm khóa tài khoản"
+                : "Mở khóa tài khoản";
+        const deleteTitle = blockedByHierarchy
+          ? "Chỉ Quản trị hệ thống mới có quyền thao tác tài khoản này"
+          : isCurrent
+            ? "Không thể xóa phiên đang đăng nhập"
+            : blockedByMinSysAdmins
+              ? "Hệ thống luôn cần tối thiểu 2 tài khoản Quản trị hệ thống đang hoạt động"
+              : "Xóa tài khoản nhân sự";
         const suspendReasonClean = this.normalizeLegacyLogText(u.suspendReason || "Tạm khóa");
         const safeUserId = this.escapeLogHtml(u.id || "");
-        const devCount = Number(u.trustedDeviceCount || 0);
-        const maskedCh = u.verifyChannelMasked ? this.escapeLogHtml(u.verifyChannelMasked) : "Chưa cài kênh nhận mã";
-        const gm = u.permissions && u.permissions.guestMeta;
-        const isPendingGuest = Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
-        const isOtpExempt = Boolean(!isRoot && u.permissions && u.permissions.auth && u.permissions.auth.skipOtpVerify);
+        const isPendingGuest = this.isStaffPendingGuestAccount(u);
+
+        const typeBadgeHtml = targetIsSysAdmin
+          ? '<span class="staff-type-badge is-admin">Quản trị</span>'
+          : isGuest
+            ? '<span class="staff-type-badge is-guest">Khách</span>'
+            : '<span class="staff-type-badge is-staff">Nhân sự</span>';
+
+        const actionsHtml =
+          activeTab === "pending"
+            ? `<div class="staff-pending-inline-actions" role="group" aria-label="Duyệt nhanh tài khoản ${safeUserId}">
+                <button
+                  type="button"
+                  class="btn btn-primary staff-pending-inline-btn"
+                  onclick="AppUI.handleGrantStaffFromGuest('${safeUserId}')"
+                  ${canActStaff ? "" : "disabled"}
+                >
+                  Cấp quyền
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline staff-pending-inline-btn"
+                  onclick="AppUI.handleApproveGuest('${safeUserId}')"
+                  ${canActStaff ? "" : "disabled"}
+                >
+                  Duyệt
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-reject-guest staff-pending-inline-btn"
+                  onclick="AppUI.handleRejectGuest('${safeUserId}')"
+                  ${canActStaff ? "" : "disabled"}
+                >
+                  Từ chối
+                </button>
+              </div>`
+            : `<div class="settings-segmented-control staff-action-seg" role="group" aria-label="Thao tác tài khoản ${safeUserId}">
+                <button
+                  type="button"
+                  class="settings-seg-btn settings-action-icon-btn staff-toggle-btn ${isActive ? "is-active-account" : "is-locked-account"} ${toggleDisabled ? "is-perm-locked" : ""}"
+                  onclick="AppUI.handleToggleUserStatus('${safeUserId}', ${isActive})"
+                  title="${toggleTitle}"
+                  aria-label="${toggleTitle}"
+                  ${toggleDisabled ? "disabled" : ""}
+                >
+                  ${isActive ? svgLock : svgUnlock}
+                </button>
+                <button
+                  type="button"
+                  class="settings-seg-btn settings-action-icon-btn staff-edit-btn ${editDisabled ? "is-perm-locked" : ""}"
+                  onclick="AppUI.openEditUserModal('${safeUserId}')"
+                  title="${editTitle}"
+                  aria-label="${editTitle}"
+                  ${editDisabled ? "disabled" : ""}
+                >
+                  ${svgEdit}
+                </button>
+                <button
+                  type="button"
+                  class="settings-seg-btn settings-action-icon-btn staff-delete-btn ${deleteDisabled ? "is-perm-locked" : ""}"
+                  onclick="AppUI.promptDeleteUser('${safeUserId}')"
+                  title="${deleteTitle}"
+                  aria-label="${deleteTitle}"
+                  ${deleteDisabled ? "disabled" : ""}
+                >
+                  ${svgTrash}
+                </button>
+              </div>`;
 
         return `
         <tr>
@@ -11465,20 +11997,14 @@ const AppUI = {
               <div class="staff-identity-text">
                 <div class="staff-full-name-row">
                   <span class="staff-full-name">${this.escapeLogHtml(u.fullName || "")}</span>
+                  ${typeBadgeHtml}
                   ${isCurrent ? '<span class="odoms-flat-badge is-info staff-current-badge">Đang đăng nhập</span>' : ""}
                   ${isPendingGuest ? '<span class="staff-badge-guest-pending">Chờ duyệt</span>' : ""}
-                  ${isOtpExempt ? '<span class="staff-badge-otp-exempt">Miễn mã 6 số</span>' : ""}
                 </div>
-                <div class="staff-dept-name">${this.escapeLogHtml(this.normalizeStaffDeptDisplay(u.department))}</div>
               </div>
             </div>
           </td>
-          <td class="col-staff-login">
-            <div class="staff-security-meta">
-              <code class="odoms-username-code">${safeUserId}</code>
-              <span class="staff-suspend-note">${maskedCh} · ${devCount} thiết bị tin cậy</span>
-            </div>
-          </td>
+          <td class="col-staff-dept"><span class="staff-dept-cell-text">${this.escapeLogHtml(this.normalizeStaffDeptDisplay(u.department))}</span></td>
           <td class="col-staff-role"><span class="staff-role-text">${this.escapeLogHtml(this.normalizeStaffRoleDisplay(u.role))}</span></td>
           <td class="col-staff-shift"><span class="staff-shift-text">${this.escapeLogHtml(u.shift || "Ca Hành chính")}</span></td>
           <td class="col-staff-status">
@@ -11494,37 +12020,7 @@ const AppUI = {
             </div>
           </td>
           <td class="col-staff-actions">
-            <div class="settings-segmented-control staff-action-seg" role="group" aria-label="Thao tác tài khoản ${safeUserId}">
-              <button
-                type="button"
-                class="settings-seg-btn settings-action-icon-btn staff-toggle-btn ${isActive ? "is-active-account" : "is-locked-account"}"
-                onclick="AppUI.handleToggleUserStatus('${safeUserId}', ${isActive})"
-                title="${toggleTitle}"
-                aria-label="${toggleTitle}"
-                ${isProtected ? "disabled" : ""}
-              >
-                ${isActive ? svgLock : svgUnlock}
-              </button>
-              <button
-                type="button"
-                class="settings-seg-btn settings-action-icon-btn staff-edit-btn"
-                onclick="AppUI.openEditUserModal('${safeUserId}')"
-                title="Chỉnh sửa hồ sơ, phân quyền &amp; thiết bị"
-                aria-label="Chỉnh sửa hồ sơ nhân sự"
-              >
-                ${svgEdit}
-              </button>
-              <button
-                type="button"
-                class="settings-seg-btn settings-action-icon-btn staff-delete-btn"
-                onclick="AppUI.promptDeleteUser('${safeUserId}')"
-                title="${deleteTitle}"
-                aria-label="${deleteTitle}"
-                ${isProtected ? "disabled" : ""}
-              >
-                ${svgTrash}
-              </button>
-            </div>
+            ${actionsHtml}
           </td>
         </tr>
       `;
