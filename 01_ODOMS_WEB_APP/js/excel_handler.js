@@ -4,6 +4,9 @@
 // Lưu trữ tại: S:\HTTT\01_ODOMS_WEB_APP\js\excel_handler.js
 // ============================================================================
 
+/**
+ * Lớp tiện ích xử lý tệp bảng tính (Excel .xlsx/.xls & CSV): tự động ánh xạ tên cột đa sàn TMĐT (COLUMN_MAPPING), giải nén đọc file XLSX thuần JS/SheetJS và kết xuất báo cáo Excel nhiều trang tính có định dạng.
+ */
 class ExcelHandler {
   // Cấu trúc ánh xạ cột dữ liệu đơn hàng đa kênh và tồn kho (Chuẩn hóa OOP theo DKDT_OOP.md)
   static COLUMN_MAPPING = {
@@ -44,16 +47,30 @@ class ExcelHandler {
     }
   };
 
+  /**
+   * Khởi tạo thực thể ExcelHandler sao chép từ điển ánh xạ cột chuẩn COLUMN_MAPPING.
+   */
   constructor() {
     this.columnMapping = ExcelHandler.COLUMN_MAPPING;
   }
 
   // Phương thức chuẩn OOP (Mục II.4 DKDT_OOP.md): Đọc dữ liệu từ file Excel/CSV
+  /**
+   * Đọc tệp đơn hàng Excel/CSV tải lên từ người dùng (giao diện chuẩn theo đặc tả OOP, chuyển tiếp sang parseUploadedFile).
+   * @param {*} file - Tham số đầu vào `file`.
+   * @param {*} callback - Tham số đầu vào `callback`.
+   * @returns {void}
+   */
   static parseWorkbook(file, callback) {
     return ExcelHandler.parseUploadedFile(file, callback);
   }
 
   // Kiểm tra một dòng mảng có phải là dòng tiêu đề cột (Header Row) của bảng đơn hàng hay không
+  /**
+   * Nhận diện dòng tiêu đề hợp lệ trong ma trận bảng tính dựa trên các từ khóa mã đơn, mã sản phẩm và khách hàng.
+   * @param {*} rowArray - Tham số đầu vào `rowArray`.
+   * @returns {boolean}
+   */
   static isOrderHeaderRow(rowArray) {
     if (!Array.isArray(rowArray) || rowArray.length < 3) return false;
     const normalizedCells = rowArray.map((c) => String(c || "").trim().toLowerCase());
@@ -65,6 +82,12 @@ class ExcelHandler {
   }
 
   // Trích xuất các dòng đơn hàng từ ma trận 2 chiều của 1 Sheet (Hỗ trợ cả Header ở Dòng 1 hoặc Dòng 4 chuẩn rdbms-schema-truong-tien-v9)
+  /**
+   * Trích xuất danh sách bản ghi đơn hàng có cấu trúc từ ma trận ô 2 chiều của một trang tính.
+   * @param {*} matrix - Tham số đầu vào `matrix`.
+   * @param {*} sheetName - Tham số đầu vào `sheetName`.
+   * @returns {Array<Object>}
+   */
   static extractOrderRowsFromMatrix(matrix, sheetName = "") {
     const sNameLower = String(sheetName || "").toLowerCase();
     // Bỏ qua các sheet mục lục tổng quan hoặc bảng danh mục tồn kho
@@ -136,6 +159,12 @@ class ExcelHandler {
   }
 
   // Trích xuất các dòng đơn hàng từ đối tượng Sheet của SheetJS
+  /**
+   * Chuyển đổi đối tượng Sheet của thư viện SheetJS sang ma trận và trích xuất các dòng đơn hàng hợp lệ.
+   * @param {*} sheet - Tham số đầu vào `sheet`.
+   * @param {*} sheetName - Tham số đầu vào `sheetName`.
+   * @returns {Array<Object>}
+   */
   static extractOrderRowsFromSheet(sheet, sheetName = "") {
     if (typeof XLSX === "undefined" || !sheet) return [];
     const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
@@ -143,6 +172,11 @@ class ExcelHandler {
   }
 
   // Bộ đọc dự phòng cho file .xlsx không nén (STORE ZIP) khi chạy hoàn toàn Offline không có CDN SheetJS
+  /**
+   * Bộ giải mã dự phòng đọc trực tiếp tệp XLSX không nén (ZIP/XML) thuần JavaScript khi không tải được CDN SheetJS.
+   * @param {*} arrayBuffer - Tham số đầu vào `arrayBuffer`.
+   * @returns {Array<Object>}
+   */
   static parseUncompressedXlsxBuffer(arrayBuffer) {
     const bytes = new Uint8Array(arrayBuffer);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -224,6 +258,12 @@ class ExcelHandler {
   }
 
   // Đọc file người dùng chọn từ máy tính (.xlsx, .xls, .csv)
+  /**
+   * Đọc tệp .xlsx, .xls hoặc .csv tải lên trình duyệt bằng SheetJS (hoặc bộ đọc dự phòng) và trả mảng đơn hàng qua callback.
+   * @param {*} file - Tham số đầu vào `file`.
+   * @param {*} callback - Tham số đầu vào `callback`.
+   * @returns {void}
+   */
   static parseUploadedFile(file, callback) {
     const fileName = file.name.toLowerCase();
 
@@ -285,6 +325,11 @@ class ExcelHandler {
   }
 
   // Bộ đọc CSV nội bộ (hoạt động cả khi không có mạng Internet, hỗ trợ nhận diện dòng Header tự động)
+  /**
+   * Phân tích chuỗi văn bản CSV (hỗ trợ dấu ngoặc kép, dấu phẩy trong chuỗi và BOM UTF-8) thành mảng đối tượng dòng.
+   * @param {*} csvText - Tham số đầu vào `csvText`.
+   * @returns {Array<Object>}
+   */
   static parseCSVText(csvText) {
     const cleanText = csvText.replace(/^\uFEFF/, "").trim();
     const lines = cleanText.split(/\r?\n/).filter((l) => l.trim() !== "");
@@ -356,6 +401,11 @@ class ExcelHandler {
   }
 
   // Chuyển mảng đối tượng thành chuỗi CSV có BOM UTF-8 (Mở trực tiếp bằng Microsoft Excel chuẩn tiếng Việt)
+  /**
+   * Chuyển đổi mảng đối tượng dữ liệu sang chuỗi CSV kèm ký tự UTF-8 BOM để mở đúng tiếng Việt trên Microsoft Excel.
+   * @param {*} rows - Tham số đầu vào `rows`.
+   * @returns {string}
+   */
   static toCSVWithBOM(rows) {
     if (!rows || rows.length === 0) return "\uFEFF";
     const headers = Object.keys(rows[0]);
@@ -372,6 +422,13 @@ class ExcelHandler {
   }
 
   // Tải xuống file dữ liệu đơn lẻ
+  /**
+   * Đóng gói mảng dữ liệu thành tệp Excel (.xlsx) hoặc CSV dự phòng và kích hoạt tải xuống trình duyệt.
+   * @param {*} rows - Tham số đầu vào `rows`.
+   * @param {*} baseFileName - Tham số đầu vào `baseFileName`.
+   * @param {*} sheetName - Tham số đầu vào `sheetName`.
+   * @returns {void}
+   */
   static downloadDataset(rows, baseFileName, sheetName = "Data") {
     if (typeof XLSX !== "undefined") {
       const wb = XLSX.utils.book_new();
@@ -385,6 +442,12 @@ class ExcelHandler {
     }
   }
 
+  /**
+   * Tạo đường dẫn Object URL tạm thời từ Blob và tự động kích hoạt tải tệp về máy người dùng.
+   * @param {*} blob - Tham số đầu vào `blob`.
+   * @param {*} fileName - Tham số đầu vào `fileName`.
+   * @returns {void}
+   */
   static triggerBlobDownload(blob, fileName) {
     if (typeof URL === "undefined" || typeof document === "undefined" || !document.body) return;
     const url = URL.createObjectURL(blob);
@@ -402,6 +465,11 @@ class ExcelHandler {
   // Tham chiếu 100% bảng màu, font chữ & bố cục của rdbms-schema-truong-tien-v9.xlsx
   // ==========================================================================
 
+  /**
+   * Mã hóa các ký tự đặc biệt XML (&, <, >, ", ') để bảo đảm tính hợp lệ khi dựng tệp SpreadsheetML (.xlsx).
+   * @param {*} str - Tham số đầu vào `str`.
+   * @returns {string}
+   */
   static escapeXml(str) {
     return String(str === null || str === undefined ? "" : str)
       .replace(/&/g, "&amp;")
@@ -411,6 +479,11 @@ class ExcelHandler {
       .replace(/'/g, "&apos;");
   }
 
+  /**
+   * Chuyển đổi chỉ số cột 0-based sang ký hiệu cột Excel (A, B, ..., Z, AA, ...).
+   * @param {*} colIdx0 - Tham số đầu vào `colIdx0`.
+   * @returns {string}
+   */
   static colIndexToLetter(colIdx0) {
     let n = colIdx0 + 1;
     let s = "";
@@ -423,6 +496,11 @@ class ExcelHandler {
   }
 
   // Đóng gói danh sách file XML thành chuẩn ZIP (.xlsx) không nén (Store) — Tương thích 100% Excel & SheetJS
+  /**
+   * Đóng gói danh sách tệp XML OpenXML thành khối lưu trữ nhị phân ZIP (.xlsx) chuẩn CRC-32 thuần JavaScript.
+   * @param {*} filesList - Tham số đầu vào `filesList`.
+   * @returns {Blob}
+   */
   static buildZipArchiveBlob(filesList) {
     const encoder = new TextEncoder();
     const crcTable = (() => {
@@ -543,6 +621,10 @@ class ExcelHandler {
   // - XF 19: Link điều hướng Zebra (Chữ Xanh #0563C1 Bold Underline, Nền #F2F5F8, Viền Thin)
   // - XF 20: Chữ Đậm Trắng - Căn trái (Nền Trắng, Times New Roman 11pt Bold, Viền Thin)
   // - XF 21: Chữ Đậm Zebra - Căn trái (Nền #F2F5F8, Times New Roman 11pt Bold, Viền Thin)
+  /**
+   * Sinh nội dung xl/styles.xml định nghĩa bảng màu, phông chữ, viền ô và định dạng số VND cho workbook Excel xuất ra.
+   * @returns {string}
+   */
   static buildStylesXml() {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -621,6 +703,11 @@ class ExcelHandler {
   }
 
   // Tạo XML cho một Worksheet từ cấu trúc { cols, rows, hyperlinks }
+  /**
+   * Sinh nội dung XML của một trang tính Excel hoàn chỉnh kèm độ rộng cột, vùng gộp ô (mergeCells) và siêu liên kết.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {string}
+   */
   static buildWorksheetXml({ cols, rows, hyperlinks = [], showGridLines = false }) {
     const colsXml = cols
       .map((w, idx) => `<col customWidth="1" min="${idx + 1}" max="${idx + 1}" width="${w}"/>`)
@@ -674,6 +761,10 @@ class ExcelHandler {
   }
 
   // Xây dựng Sheet 1: tbl_Overview (Trang Tổng quan & Mục lục điều hướng chuẩn rdbms-schema-truong-tien-v9.xlsx)
+  /**
+   * Xây dựng đặc tả trang tính Tổng quan cho bộ tệp dữ liệu mẫu đa kênh.
+   * @returns {Object}
+   */
   static buildOverviewSheetSpec() {
     const cols = [34, 30, 68, 48];
     const rows = [
@@ -857,6 +948,11 @@ class ExcelHandler {
   }
 
   // Xây dựng Sheet Đơn hàng chuẩn hóa hoặc theo từng sàn (Header ở Dòng 4, Dữ liệu từ Dòng 5 giống rdbms-schema-truong-tien-v9.xlsx)
+  /**
+   * Xây dựng đặc tả trang tính danh sách đơn hàng có tiêu đề, phụ đề và định dạng cột chuẩn tiếng Việt.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Object}
+   */
   static buildOrderSheetSpec({ title, subtitle, columnsSpec, dataRows }) {
     const cols = columnsSpec.map((c) => c.width || 18);
     const lastColIdx = columnsSpec.length - 1;
@@ -958,6 +1054,10 @@ class ExcelHandler {
   }
 
   // Xây dựng Sheet 6: Danh mục Tồn kho Thời trang & Lô hàng xuất theo hạn dùng
+  /**
+   * Xây dựng đặc tả trang tính tồn kho và chi tiết lô hàng phân bổ FEFO cho tệp mẫu.
+   * @returns {Object}
+   */
   static buildInventoryFefoSheetSpec() {
     const invList = window.INITIAL_INVENTORY || [];
     const totalPhysical = invList.reduce((sum, item) => sum + Number(item.physicalStock || 0), 0);
@@ -1051,6 +1151,11 @@ class ExcelHandler {
   }
 
   // Tạo trọn bộ Workbook OOXML (.xlsx) có đầy đủ định dạng như rdbms-schema-truong-tien-v9.xlsx
+  /**
+   * Tổng hợp toàn bộ cấu trúc OpenXML (Content_Types, rels, workbook, styles, worksheets) thành Blob .xlsx hoàn chỉnh.
+   * @param {*} sheetsConfig - Tham số đầu vào `sheetsConfig`.
+   * @returns {Blob}
+   */
   static createStyledWorkbookBlob(sheetsConfig) {
     const files = [];
 
@@ -1137,6 +1242,10 @@ class ExcelHandler {
   }
 
   // Tải file Excel mẫu Bo_Du_Lieu_Don_Hang_Da_Kenh_OMS_Mau.xlsx (Đầy đủ thông số & định dạng chuẩn rdbms-schema-truong-tien-v9.xlsx)
+  /**
+   * Khởi tạo và tải xuống bộ tệp Excel mẫu đa kênh 5 sàn (Shopee, TikTok, Lazada, Facebook, POS) phục vụ kiểm thử nạp đơn.
+   * @returns {void}
+   */
   static downloadAllSampleExcelWorkbook() {
     const unitMap = {};
     (window.INITIAL_INVENTORY || []).forEach((item) => {
@@ -1322,6 +1431,11 @@ class ExcelHandler {
   }
 
   // Khóa phân quyền xuất báo cáo Excel theo ngữ cảnh phân hệ hiện tại (chỉ chặn khi phiên đang đăng nhập không có quyền Thao tác)
+  /**
+   * Kiểm tra quyền Thao tác (act) trên phân hệ tương ứng trước khi cho phép xuất tệp báo cáo Excel.
+   * @param {*} modKey - Tham số đầu vào `modKey`.
+   * @returns {boolean}
+   */
   static guardExportPermission(modKey) {
     const appUI = window.AppUI || null;
     const auth = window.userAuth || null;
@@ -1337,6 +1451,10 @@ class ExcelHandler {
   }
 
   // Phương thức xuất báo cáo theo đúng ngữ cảnh tab hiện tại trên giao diện
+  /**
+   * Điều hướng xuất báo cáo Excel phù hợp theo tab chức năng hiện đang mở trên thanh điều hướng.
+   * @returns {void}
+   */
   static exportContextReport() {
     const activeTab = (window.AppUI && window.AppUI.currentMenuTab) || "dashboard";
     const modKey = activeTab === "fifo" ? "shipping" : activeTab === "backorder" ? "ingest" : activeTab;
@@ -1359,6 +1477,11 @@ class ExcelHandler {
   }
 
   // Khóa thời gian thực <= Date.now() phòng vệ hai lớp cho mọi danh sách đơn hàng xuất Excel
+  /**
+   * Khóa dữ liệu đơn hàng xuất báo cáo ở mốc thời gian thực <= Date.now() để đảm bảo tính trung thực số liệu.
+   * @param {*} ordersList - Tham số đầu vào `ordersList`.
+   * @returns {Array<Object>}
+   */
   static clampOrdersUpToNow(ordersList) {
     const appUI = window.AppUI || null;
     const nowMs = Date.now();
@@ -1391,6 +1514,11 @@ class ExcelHandler {
   }
 
   // Ánh xạ tên thân thiện 5 kênh bán hàng thuần Việt (0 mã in hoa kỹ thuật)
+  /**
+   * Ánh xạ mã kênh bán (SHOPEE, TIKTOK, LAZADA, FACEBOOK, POS) sang tên hiển thị tiếng Việt chuẩn.
+   * @param {*} chKey - Tham số đầu vào `chKey`.
+   * @returns {string}
+   */
   static resolveChannelNameVi(chKey) {
     const key = String(chKey || "").trim().toUpperCase();
     const map = {
@@ -1404,6 +1532,11 @@ class ExcelHandler {
   }
 
   // Tạo trang tính dữ liệu thuần dùng cho chế độ ngoại tuyến khi chưa nạp thư viện SheetJS
+  /**
+   * Sinh cấu trúc XML trang tính báo cáo gọn nhẹ có định dạng tiêu đề bảng rõ ràng.
+   * @param {*} rowsList - Tham số đầu vào `rowsList`.
+   * @returns {string}
+   */
   static buildPlainReportSheetXml(rowsList) {
     const safeRows = Array.isArray(rowsList) ? rowsList : [];
     const headers = safeRows.length > 0 ? Object.keys(safeRows[0]) : ["Thông báo"];
@@ -1433,6 +1566,10 @@ class ExcelHandler {
   }
 
   // Xuất toàn bộ danh sách đơn hàng màn hình Tổng quan theo đúng bộ lọc hiện tại (<= Date.now(), không cắt 10 dòng phân trang)
+  /**
+   * Xuất báo cáo tổng quan đơn hàng đa kênh từ màn hình Tổng quan ra tệp Excel.
+   * @returns {void}
+   */
   static exportDashboardOrdersReport() {
     if (!ExcelHandler.guardExportPermission("dashboard")) return null;
     const engine = window.omsEngine;
@@ -1523,6 +1660,10 @@ class ExcelHandler {
   }
 
   // Xuất toàn bộ danh sách Vận chuyển đơn hàng hợp lệ (<= Date.now()) khớp bộ lọc tab Vận chuyển (không bị cắt 10 dòng phân trang)
+  /**
+   * Xuất danh sách vận chuyển, đơn vị giao nhận, trạng thái và tiền thu hộ COD ra tệp Excel.
+   * @returns {void}
+   */
   static exportShippingReport() {
     if (!ExcelHandler.guardExportPermission("shipping")) return null;
     const engine = window.omsEngine;
@@ -1592,6 +1733,10 @@ class ExcelHandler {
   }
 
   // Xuất toàn bộ danh sách Vận đơn hợp lệ (<= Date.now()) khớp bộ lọc tab Vận đơn (không bị cắt 10 dòng phân trang)
+  /**
+   * Xuất sổ lịch sử phiếu vận đơn và mã theo dõi đã phát hành ra tệp Excel.
+   * @returns {void}
+   */
   static exportWaybillsReport() {
     if (!ExcelHandler.guardExportPermission("qr_api")) return null;
     const engine = window.omsEngine;
@@ -1683,11 +1828,19 @@ class ExcelHandler {
   }
 
   // Phương thức chuẩn OOP (Mục II.4 DKDT_OOP.md): Xuất báo cáo tổng hợp ra file Excel
+  /**
+   * Phương thức tĩnh chuẩn theo biểu đồ lớp OOP, gọi exportAllocatedReport() để xuất báo cáo tổng hợp 3 trang tính.
+   * @returns {void}
+   */
   static exportReportToExcel() {
     return ExcelHandler.exportContextReport();
   }
 
   // Xuất tình trạng Bảng Điều Phối Đơn Hàng Đa Kênh ra Excel (dành riêng cho tab Tiếp nhận / Gom đơn)
+  /**
+   * Xuất báo cáo chi tiết trạng thái điều phối đơn hàng đa kênh từ màn hình Tiếp nhận / Gom đơn.
+   * @returns {void}
+   */
   static exportOrdersStatusReport() {
     if (!ExcelHandler.guardExportPermission("ingest")) return null;
     const engine = window.omsEngine;
@@ -1822,6 +1975,10 @@ class ExcelHandler {
   }
 
   // Xuất trọn bộ Đối chiếu 3 trang tính (Doi_Chieu_5_Kenh, Chi_Tiet_Don_Hang, Ton_Kho_Thoi_Trang) — khóa 100% <= Date.now()
+  /**
+   * Xuất báo cáo tổng hợp phân hệ Báo cáo gồm 3 trang tính (Tổng hợp Doanh thu, Chi tiết Đơn hàng, Đối soát Tồn kho & Lô FEFO) khóa mốc <= Date.now().
+   * @returns {void}
+   */
   static exportAllocatedReport() {
     const appUI = window.AppUI || null;
     const curTab = (appUI && appUI.currentMenuTab) || "reports";
@@ -2119,10 +2276,20 @@ class ExcelHandler {
   }
 
   // Hỗ trợ gọi qua instance (nếu khởi tạo bằng từ khóa new ExcelHandler())
+  /**
+   * Đọc tệp đơn hàng Excel/CSV tải lên từ người dùng (giao diện chuẩn theo đặc tả OOP, chuyển tiếp sang parseUploadedFile).
+   * @param {*} file - Tham số đầu vào `file`.
+   * @param {*} callback - Tham số đầu vào `callback`.
+   * @returns {void}
+   */
   parseWorkbook(file, callback) {
     return ExcelHandler.parseWorkbook(file, callback);
   }
 
+  /**
+   * Phương thức tĩnh chuẩn theo biểu đồ lớp OOP, gọi exportAllocatedReport() để xuất báo cáo tổng hợp 3 trang tính.
+   * @returns {void}
+   */
   exportReportToExcel() {
     return ExcelHandler.exportReportToExcel();
   }

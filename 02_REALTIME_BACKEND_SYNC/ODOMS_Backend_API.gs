@@ -223,6 +223,11 @@ function migrateLegacySheets(ss) {
   });
 }
 
+/**
+ * Tự động di trú bảng DatHang từ 18 cột cũ sang 19 cột (chèn cột DonViVanChuyen ngay trước MaVanDon) bảo toàn dữ liệu hiện có.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {void}
+ */
 function migrateDatHangAddCarrierColumn(ss) {
   const sheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.ORDERS);
   if (!sheet || sheet.getLastRow() === 0 || sheet.getLastColumn() === 0) return;
@@ -277,6 +282,12 @@ function migrateDatHangAddCarrierColumn(ss) {
   }
 }
 
+/**
+ * Kiểm tra hàng tiêu đề hiện tại của một trang tính có khớp hoàn toàn với danh sách cột chuẩn hay không.
+ * @param {*} sheet - Tham số đầu vào `sheet`.
+ * @param {*} expectedHeaders - Tham số đầu vào `expectedHeaders`.
+ * @returns {boolean}
+ */
 function hasExpectedHeaders(sheet, expectedHeaders) {
   if (!sheet || sheet.getLastRow() === 0) return false;
   if (sheet.getLastColumn() < expectedHeaders.length) return false;
@@ -289,6 +300,12 @@ function hasExpectedHeaders(sheet, expectedHeaders) {
   return true;
 }
 
+/**
+ * Ghi hàng tiêu đề chuẩn, định dạng in đậm, đóng băng dòng đầu và căn chỉnh độ rộng cột cho trang tính.
+ * @param {*} sheet - Tham số đầu vào `sheet`.
+ * @param {*} headers - Tham số đầu vào `headers`.
+ * @returns {void}
+ */
 function applySheetHeaderRow(sheet, headers) {
   if (!sheet || !headers || headers.length === 0) return;
   const maxCols = Math.max(sheet.getLastColumn(), headers.length);
@@ -305,6 +322,13 @@ function applySheetHeaderRow(sheet, headers) {
   sheet.setFrozenRows(1);
 }
 
+/**
+ * Áp dụng định dạng văn bản thuần (@) cho các cột số điện thoại nhằm chống Google Sheets làm mất chữ số 0 đầu.
+ * @param {*} sheet - Tham số đầu vào `sheet`.
+ * @param {*} columnNames - Tham số đầu vào `columnNames`.
+ * @param {*} minDataRows - Tham số đầu vào `minDataRows`.
+ * @returns {void}
+ */
 function applyPhoneTextFormatToSheet(sheet, columnNames, minDataRows) {
   if (!sheet || !Array.isArray(columnNames) || columnNames.length === 0) return;
   const lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -327,6 +351,11 @@ function applyPhoneTextFormatToSheet(sheet, columnNames, minDataRows) {
   });
 }
 
+/**
+ * Áp dụng đồng loạt định dạng văn bản thuần (@) cho toàn bộ cột số điện thoại trên bảng DatHang và VanDon.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {void}
+ */
 function applyPhoneTextFormatToAllSheets(ss) {
   if (!ss) return;
   const map = ODOMS_CONFIG.PHONE_TEXT_COLUMNS || {};
@@ -338,6 +367,10 @@ function applyPhoneTextFormatToAllSheets(ss) {
   });
 }
 
+/**
+ * Khởi tạo đầy đủ 6 trang tính chuẩn PascalCase (DatHang, TonKho, LuuKho, VanDon, NhanSu, NhatKy) cùng dữ liệu mặc định nếu trống.
+ * @returns {Object}
+ */
 function setupODOMSDatabase() {
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty("SECRET_TOKEN")) {
@@ -370,6 +403,10 @@ function setupODOMSDatabase() {
   };
 }
 
+/**
+ * Đảm bảo cả 6 trang tính chuẩn đều tồn tại và đúng cấu trúc cột trước khi đọc/ghi dữ liệu.
+ * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet}
+ */
 function ensureSheetsInitialized() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   migrateLegacySheets(ss);
@@ -389,6 +426,11 @@ function ensureSheetsInitialized() {
   return ss;
 }
 
+/**
+ * Nạp bộ dữ liệu mẫu Thời trang 2026–2027 và nhân sự chuẩn nếu sổ Google Sheets mới tạo đang trống.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {void}
+ */
 function seedDefaultDataIfEmpty(ss) {
   const nowStr = formatNowVN();
 
@@ -817,6 +859,11 @@ function isAssignedCarrierValue(val) {
   );
 }
 
+/**
+ * Dựng bản đồ tra cứu nhanh vận đơn theo MaDonGoc và MaVanDon phục vụ quy tắc Đơn vị vận chuyển 3 tầng.
+ * @param {*} shipments - Tham số đầu vào `shipments`.
+ * @returns {Object}
+ */
 function buildShipmentLookupMaps(shipments) {
   const byOrderId = {};
   const byTracking = {};
@@ -878,6 +925,12 @@ function pickVal(row, keys, defaultVal) {
   return defaultVal !== undefined ? defaultVal : "";
 }
 
+/**
+ * Chuyển đổi mã nguồn tiếp nhận đơn hàng nội bộ sang nhãn lưu trữ chuẩn trên Google Sheets.
+ * @param {*} sourceMethod - Tham số đầu vào `sourceMethod`.
+ * @param {*} channel - Tham số đầu vào `channel`.
+ * @returns {string}
+ */
 function formatSourceMethodForSheet(sourceMethod, channel) {
   const src = String(sourceMethod || "").trim();
   const chUpper = String(channel || "SHOPEE").trim().toUpperCase();
@@ -896,6 +949,11 @@ function formatSourceMethodForSheet(sourceMethod, channel) {
   return "NhapTuFileExcel";
 }
 
+/**
+ * Phân tích nhãn nguồn tiếp nhận từ Google Sheets ngược về mã nội bộ của Web App.
+ * @param {*} rawVal - Tham số đầu vào `rawVal`.
+ * @returns {string}
+ */
 function parseSourceMethodFromSheet(rawVal) {
   const s = String(rawVal || "").trim();
   if (s === "WEBHOOK_API" || s.indexOf("NhanTuSanTMDT") === 0) {
@@ -904,6 +962,11 @@ function parseSourceMethodFromSheet(rawVal) {
   return "EXCEL_IMPORT";
 }
 
+/**
+ * Tuần tự hóa danh sách lô hàng phân bổ FEFO thành chuỗi gọn để lưu vào cột PhanBoLoHang.
+ * @param {*} batches - Tham số đầu vào `batches`.
+ * @returns {string}
+ */
 function formatAllocatedBatchesForSheet(batches) {
   if (!Array.isArray(batches) || batches.length === 0) {
     return "ChuaPhanBo";
@@ -917,6 +980,11 @@ function formatAllocatedBatchesForSheet(batches) {
     .join(" + ");
 }
 
+/**
+ * Giải mã chuỗi PhanBoLoHang từ Google Sheets thành mảng đối tượng lô hàng {batchCode, qty}.
+ * @param {*} rawVal - Tham số đầu vào `rawVal`.
+ * @returns {Array<Object>}
+ */
 function parseAllocatedBatchesFromSheet(rawVal) {
   const s = String(rawVal || "").trim();
   if (!s || s === "ChuaPhanBo") return [];
@@ -949,6 +1017,11 @@ function parseAllocatedBatchesFromSheet(rawVal) {
     });
 }
 
+/**
+ * Ánh xạ mã gói dịch vụ vận chuyển sang nhãn tiếng Việt phía Backend.
+ * @param {*} tierCode - Tham số đầu vào `tierCode`.
+ * @returns {string}
+ */
 function getShippingTierLabelBackend(tierCode) {
   const t = String(tierCode || "TIEU_CHUAN").toUpperCase();
   if (t === "HOA_TOC") return "⚡ Hỏa Tốc (2H)";
@@ -956,6 +1029,11 @@ function getShippingTierLabelBackend(tierCode) {
   return "📦 Tiêu Chuẩn";
 }
 
+/**
+ * Ánh xạ mã trạng thái giao nhận sang nhãn tiếng Việt phía Backend.
+ * @param {*} statusCode - Tham số đầu vào `statusCode`.
+ * @returns {string}
+ */
 function getShipmentStatusLabelBackend(statusCode) {
   const st = String(statusCode || "PENDING_PICKUP").toUpperCase();
   if (st === "IN_TRANSIT") return "🚚 Đang giao hàng";
@@ -964,6 +1042,11 @@ function getShipmentStatusLabelBackend(statusCode) {
   return "⏳ Chờ lấy hàng";
 }
 
+/**
+ * Loại bỏ ký tự phân tách | và xuống dòng để tránh làm hỏng định dạng chuỗi lịch sử hành trình.
+ * @param {*} val - Tham số đầu vào `val`.
+ * @returns {string}
+ */
 function sanitizePipeField(val) {
   return String(val || "")
     .replace(/\r?\n/g, " ")
@@ -971,6 +1054,11 @@ function sanitizePipeField(val) {
     .trim();
 }
 
+/**
+ * Tuần tự hóa mảng các mốc lịch sử hành trình vận đơn thành chuỗi lưu trên cột LichSuHanhTrinh.
+ * @param {*} timeline - Tham số đầu vào `timeline`.
+ * @returns {string}
+ */
 function formatTimelineForSheet(timeline) {
   if (!Array.isArray(timeline) || timeline.length === 0) return "";
   return timeline
@@ -985,6 +1073,11 @@ function formatTimelineForSheet(timeline) {
     .join("\n");
 }
 
+/**
+ * Phân tích chuỗi LichSuHanhTrinh từ Google Sheets thành mảng đối tượng mốc hành trình có cấu trúc.
+ * @param {*} rawVal - Tham số đầu vào `rawVal`.
+ * @returns {Array<Object>}
+ */
 function parseTimelineFromSheet(rawVal) {
   const s = String(rawVal || "").trim();
   if (!s) return [];
@@ -1016,6 +1109,11 @@ function parseTimelineFromSheet(rawVal) {
     });
 }
 
+/**
+ * Đọc và chuẩn hóa toàn bộ bản ghi từ trang tính VanDon (21 cột) kèm chuẩn hóa SĐT 10 số và lịch sử hành trình.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {Array<Object>}
+ */
 function readShipmentsList(ss) {
   const shipRaw = readSheetObjects(ss, ODOMS_CONFIG.SHEETS.SHIPMENTS);
   return shipRaw.map(function (s) {
@@ -1061,6 +1159,12 @@ function readShipmentsList(ss) {
   });
 }
 
+/**
+ * Đọc và chuẩn hóa toàn bộ bản ghi từ trang tính DatHang (19 cột) kết hợp giải quyết ĐVVC 3 tầng.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} shipmentsIndexOpt - Tham số đầu vào `shipmentsIndexOpt`.
+ * @returns {Array<Object>}
+ */
 function readOrdersList(ss, shipmentsIndexOpt) {
   const shipmentsIndex = shipmentsIndexOpt || buildShipmentLookupMaps(readShipmentsList(ss));
   const ordersRaw = readSheetObjects(ss, ODOMS_CONFIG.SHEETS.ORDERS);
@@ -1109,6 +1213,12 @@ function readOrdersList(ss, shipmentsIndexOpt) {
   });
 }
 
+/**
+ * Đọc hợp nhất toàn bộ 6 trang tính (DatHang, TonKho, LuuKho, VanDon, NhanSu đã lọc cột nhạy cảm, NhatKy) trả cho cổng PULL_ALL.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} options - Tham số đầu vào `options`.
+ * @returns {Object}
+ */
 function readAllSheetsState(ss, options) {
   const opts = options || {};
   const sanitizeUsers = Boolean(opts.sanitizeUsersForPull);
@@ -1386,6 +1496,12 @@ function validateIncomingSyncPayload_(ss, payload, action) {
   };
 }
 
+/**
+ * Ghi đồng bộ nguyên tử 5 bảng nghiệp vụ (DatHang, TonKho, LuuKho, VanDon, NhatKy) xuống Google Sheets, tuyệt đối không ghi đè bảng NhanSu.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function writeFullStateToSheets(ss, payload) {
   const counts = {
     orders: 0,
@@ -1423,6 +1539,13 @@ function writeFullStateToSheets(ss, payload) {
   return counts;
 }
 
+/**
+ * Ghi toàn bộ danh sách đơn hàng đã chuẩn hóa vào trang tính DatHang (19 cột) kèm định dạng văn bản SĐT (@).
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} orders - Tham số đầu vào `orders`.
+ * @param {*} shipmentsOpt - Tham số đầu vào `shipmentsOpt`.
+ * @returns {number}
+ */
 function writeOrdersSheet(ss, orders, shipmentsOpt) {
   const sheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.ORDERS);
   const headers = ODOMS_CONFIG.HEADERS.DatHang;
@@ -1480,6 +1603,12 @@ function writeOrdersSheet(ss, orders, shipmentsOpt) {
   return rows.length;
 }
 
+/**
+ * Ghi toàn bộ danh sách vận đơn vào trang tính VanDon (21 cột) kèm định dạng văn bản SĐT (@).
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} shipments - Tham số đầu vào `shipments`.
+ * @returns {number}
+ */
 function writeShipmentsSheet(ss, shipments) {
   const sheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.SHIPMENTS);
   const headers = ODOMS_CONFIG.HEADERS.VanDon;
@@ -1526,6 +1655,12 @@ function writeShipmentsSheet(ss, shipments) {
   return rows.length;
 }
 
+/**
+ * Ghi đồng bộ danh mục sản phẩm xuống bảng TonKho (15 cột) và chi tiết các lô hàng xuống bảng LuuKho (8 cột).
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} inventory - Tham số đầu vào `inventory`.
+ * @returns {Object}
+ */
 function writeInventoryAndBatchesSheets(ss, inventory) {
   const invSheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.INVENTORY);
   const batchSheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.BATCHES);
@@ -1587,6 +1722,12 @@ function writeInventoryAndBatchesSheets(ss, inventory) {
   };
 }
 
+/**
+ * Ghi danh sách tài khoản nhân sự xuống bảng NhanSu (19 cột), tự làm mới bộ đệm CacheService và tăng dataVersion.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} users - Tham số đầu vào `users`.
+ * @returns {number}
+ */
 function writeUsersSheet(ss, users) {
   const sheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.USERS);
   const headers = ODOMS_CONFIG.HEADERS.NhanSu;
@@ -1695,6 +1836,12 @@ function writeUsersSheet(ss, users) {
   return rows.length;
 }
 
+/**
+ * Ghi tối đa 100 bản ghi nhật ký mới nhất xuống trang tính NhatKy (7 cột) kèm cột DiaChiMang.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} logs - Tham số đầu vào `logs`.
+ * @returns {number}
+ */
 function writeAuditLogsSheet(ss, logs) {
   const sheet = ss.getSheetByName(ODOMS_CONFIG.SHEETS.LOGS);
   const headers = ODOMS_CONFIG.HEADERS.NhatKy;
@@ -1737,6 +1884,12 @@ function writeAuditLogsSheet(ss, logs) {
   return rows.length;
 }
 
+/**
+ * Đọc toàn bộ dữ liệu một trang tính bất kỳ và chuyển từng dòng thành đối tượng ánh xạ theo tên cột tiêu đề.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} sheetName - Tham số đầu vào `sheetName`.
+ * @returns {Array<Object>}
+ */
 function readSheetObjects(ss, sheetName) {
   const sheet = ss.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() <= 1) return [];
@@ -1786,6 +1939,12 @@ function readSheetObjects(ss, sheetName) {
   return result;
 }
 
+/**
+ * Xóa sạch các dòng dữ liệu cũ từ dòng 2 trở đi của trang tính đồng thời bảo toàn dòng tiêu đề.
+ * @param {*} sheet - Tham số đầu vào `sheet`.
+ * @param {*} headers - Tham số đầu vào `headers`.
+ * @returns {void}
+ */
 function clearSheetDataRows(sheet, headers) {
   if (!sheet) return;
   applySheetHeaderRow(sheet, headers);
@@ -1821,16 +1980,31 @@ function formatNowVN() {
   );
 }
 
+/**
+ * Đóng gói đối tượng JavaScript thành phản hồi HTTP ContentService định dạng JSON chuẩn.
+ * @param {*} obj - Tham số đầu vào `obj`.
+ * @returns {GoogleAppsScript.Content.TextOutput}
+ */
 function jsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+/**
+ * Chuyển đổi chuỗi/số tiền tệ sang số nguyên thuần VND (Math.round), loại bỏ dấu chấm/phẩy và ký hiệu tiền tệ.
+ * @param {*} val - Tham số đầu vào `val`.
+ * @returns {number}
+ */
 function parseCurrencyVND(val) {
   if (typeof val === "number") return Math.round(val);
   if (val === null || val === undefined) return 0;
   return Math.round(parseQuantity(val));
 }
 
+/**
+ * Chuyển đổi giá trị số lượng từ ô bảng tính sang số nguyên không âm an toàn.
+ * @param {*} val - Tham số đầu vào `val`.
+ * @returns {number}
+ */
 function parseQuantity(val) {
   if (typeof val === "number") return val;
   if (val === null || val === undefined) return 0;
@@ -1918,6 +2092,11 @@ function seedFashion2026Data() {
   }
 }
 
+/**
+ * Thực thi ghi khởi tạo bộ dữ liệu Thời trang 2026–2027 (25 mã SP, 64 lô, 102 đơn, 35 vận đơn) mà không ghi đè bảng NhanSu.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {Object}
+ */
 function seedFashion2026DataInternal_(ss) {
   // Đảm bảo đủ 6 trang tính chuẩn (có DonViVanChuyen & VanDon) và định dạng cột SĐT dạng "@"
   applyPhoneTextFormatToAllSheets(ss);
@@ -1987,6 +2166,11 @@ function seedFashion2026DataInternal_(ss) {
   };
 }
 
+/**
+ * Phân tích chuỗi thời gian đặt đơn định dạng Việt Nam sang timestamp millisecond phục vụ sắp xếp FIFO.
+ * @param {*} timeStr - Tham số đầu vào `timeStr`.
+ * @returns {number}
+ */
 function parseVNOrderTimeMs_(timeStr) {
   const s = String(timeStr || "").trim();
   const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
@@ -2014,6 +2198,13 @@ function parseVNOrderTimeMs_(timeStr) {
   return 0;
 }
 
+/**
+ * Chạy mô phỏng phân bổ giữ chỗ FIFO và trích lô FEFO trên bộ dữ liệu mẫu trước khi ghi xuống Google Sheets.
+ * @param {*} inventory - Tham số đầu vào `inventory`.
+ * @param {*} orders - Tham số đầu vào `orders`.
+ * @param {*} shipments - Tham số đầu vào `shipments`.
+ * @returns {void}
+ */
 function allocateFashionSeedData_(inventory, orders, shipments) {
   const shipmentsIndex = buildShipmentLookupMaps(shipments);
   const invMap = {};
@@ -2086,6 +2277,10 @@ function allocateFashionSeedData_(inventory, orders, shipments) {
   });
 }
 
+/**
+ * Trả về danh mục chuẩn 25 mã sản phẩm thời trang 2026 (5 danh mục) kèm 64 lô hàng nhập kho.
+ * @returns {Array<Object>}
+ */
 function getFashion2026InventoryCatalog_() {
   const mkHold = function () {
     return { SHOPEE: 0, TIKTOK: 0, LAZADA: 0, FACEBOOK: 0, POS: 0 };
@@ -2511,6 +2706,10 @@ function getFashion2026InventoryCatalog_() {
   return catalog;
 }
 
+/**
+ * Trả về 102 đơn hàng mẫu đa kênh (30 đơn gốc 01/2026–22/11/2026 gồm 4 đơn tranh chấp SP-AO-POLO-01 + 72 đơn mở rộng đến 30/06/2027).
+ * @returns {Array<Object>}
+ */
 function getFashion2026OrdersSeed_() {
   return [
     // SHOPEE (8 đơn — khớp 1:1 với mock_data.js và 2_Don_Hang_Shopee_Mau.csv)
@@ -2847,6 +3046,10 @@ function generateExtendedFashion2026To2027Seed_() {
   return { orders: orders, shipments: shipments };
 }
 
+/**
+ * Trả về 35 vận đơn mẫu đa ĐVVC (10 vận đơn gốc + 25 vận đơn mở rộng) kèm lịch sử hành trình.
+ * @returns {Array<Object>}
+ */
 function getFashion2026ShipmentsSeed_() {
   return [
     {
@@ -3118,6 +3321,10 @@ function getScriptCacheSafe_() {
   return null;
 }
 
+/**
+ * Truy xuất đối tượng PropertiesService (ScriptProperties) an toàn có xử lý ngoại lệ cho môi trường giả lập.
+ * @returns {Object|null}
+ */
 function getScriptPropsSafe_() {
   try {
     if (typeof PropertiesService !== "undefined" && PropertiesService && typeof PropertiesService.getScriptProperties === "function") {
@@ -3127,6 +3334,10 @@ function getScriptPropsSafe_() {
   return null;
 }
 
+/**
+ * Lấy địa chỉ email chủ sở hữu Google Apps Script hiện hành phục vụ gửi cảnh báo và chống khóa tài khoản quản trị.
+ * @returns {string}
+ */
 function getEffectiveOwnerEmail_() {
   try {
     if (typeof Session !== "undefined" && Session && typeof Session.getEffectiveUser === "function") {
@@ -3139,6 +3350,11 @@ function getEffectiveOwnerEmail_() {
   return "";
 }
 
+/**
+ * Cài đặt thuật toán băm SHA-256 thuần JavaScript trên UTF-8 làm phương án dự phòng đồng nhất với Frontend.
+ * @param {*} inputStr - Tham số đầu vào `inputStr`.
+ * @returns {string}
+ */
 function pureJsSha256Hex_(inputStr) {
   const str = String(inputStr === null || inputStr === undefined ? "" : inputStr);
   const bytes = [];
@@ -3231,6 +3447,11 @@ function pureJsSha256Hex_(inputStr) {
   }).join("");
 }
 
+/**
+ * Tính mã băm SHA-256 chuỗi UTF-8 bằng Utilities.computeDigest của Google Apps Script (hoặc thuần JS dự phòng).
+ * @param {*} str - Tham số đầu vào `str`.
+ * @returns {string}
+ */
 function sha256HexBackend_(str) {
   const raw = String(str === null || str === undefined ? "" : str);
   try {
@@ -3249,6 +3470,11 @@ function sha256HexBackend_(str) {
 
 let _odomsRandNonceCounter_ = 0;
 
+/**
+ * Sinh chuỗi mã ngẫu nhiên bảo mật dạng hex cho sessionToken, challengeId, pendingTrustToken và muối PBKDF2.
+ * @param {*} byteCount - Tham số đầu vào `byteCount`.
+ * @returns {string}
+ */
 function generateRandomHexToken_(byteCount) {
   const len = byteCount || 24;
   _odomsRandNonceCounter_ = (_odomsRandNonceCounter_ + 1) % 1000000000;
@@ -3306,6 +3532,11 @@ const ODOMS_SHA512_IV_LO_ = new Uint32Array([
 const ODOMS_SHA512_W_HI_ = new Uint32Array(80);
 const ODOMS_SHA512_W_LO_ = new Uint32Array(80);
 
+/**
+ * Chuyển đổi chuỗi văn bản UTF-8 sang mảng byte phục vụ tính toán băm mật mã PBKDF2-HMAC-SHA-512.
+ * @param {*} str - Tham số đầu vào `str`.
+ * @returns {Array<number>}
+ */
 function utf8StringToBytes_(str) {
   const s = String(str === null || str === undefined ? "" : str);
   const bytes = [];
@@ -3330,6 +3561,11 @@ function utf8StringToBytes_(str) {
   return bytes;
 }
 
+/**
+ * Chuyển đổi chuỗi thập lục phân (hex) sang mảng byte.
+ * @param {*} hexStr - Tham số đầu vào `hexStr`.
+ * @returns {Array<number>}
+ */
 function hexToBytes_(hexStr) {
   const clean = String(hexStr || "").trim().replace(/^0x/i, "");
   const out = [];
@@ -3339,6 +3575,11 @@ function hexToBytes_(hexStr) {
   return out;
 }
 
+/**
+ * Chuyển đổi mảng byte nhị phân sang chuỗi hex chữ thường.
+ * @param {*} bytes - Tham số đầu vào `bytes`.
+ * @returns {string}
+ */
 function bytesToHex_(bytes) {
   let out = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -3347,6 +3588,14 @@ function bytesToHex_(bytes) {
   return out;
 }
 
+/**
+ * Hàm nén khối 1024-bit lõi của thuật toán SHA-512 sử dụng số học 64-bit mô phỏng trên cặp số nguyên 32-bit.
+ * @param {*} stateH - Tham số đầu vào `stateH`.
+ * @param {*} stateL - Tham số đầu vào `stateL`.
+ * @param {*} block - Tham số đầu vào `block`.
+ * @param {*} offset - Tham số đầu vào `offset`.
+ * @returns {void}
+ */
 function sha512CompressBlock_(stateH, stateL, block, offset) {
   const wH = ODOMS_SHA512_W_HI_;
   const wL = ODOMS_SHA512_W_LO_;
@@ -3422,6 +3671,14 @@ function sha512CompressBlock_(stateH, stateL, block, offset) {
   sL = stateL[7] + hL; stateL[7] = sL >>> 0; stateH[7] = (stateH[7] + hH + (sL >= 0x100000000 ? 1 : 0)) >>> 0;
 }
 
+/**
+ * Thực hiện đệm (padding) và hoàn tất trạng thái băm SHA-512 ra mảng 64 byte.
+ * @param {*} initH - Tham số đầu vào `initH`.
+ * @param {*} initL - Tham số đầu vào `initL`.
+ * @param {*} msgBytes - Tham số đầu vào `msgBytes`.
+ * @param {*} prefixByteLen - Tham số đầu vào `prefixByteLen`.
+ * @returns {Array<number>}
+ */
 function sha512FinalizeFromState_(initH, initL, msgBytes, prefixByteLen) {
   const sH = new Uint32Array(initH);
   const sL = new Uint32Array(initL);
@@ -3461,11 +3718,22 @@ function sha512FinalizeFromState_(initH, initL, msgBytes, prefixByteLen) {
   return out;
 }
 
+/**
+ * Tính giá trị băm SHA-512 (64 byte) cho mảng byte đầu vào thuần JavaScript.
+ * @param {*} msgBytes - Tham số đầu vào `msgBytes`.
+ * @returns {Array<number>}
+ */
 function pureJsSha512Bytes_(msgBytes) {
   const arr = Array.isArray(msgBytes) || msgBytes instanceof Uint8Array ? msgBytes : utf8StringToBytes_(msgBytes);
   return sha512FinalizeFromState_(ODOMS_SHA512_IV_HI_, ODOMS_SHA512_IV_LO_, arr, 0);
 }
 
+/**
+ * Tính mã xác thực thông điệp HMAC-SHA-512 (RFC 2104) dùng trong dẫn xuất khóa PBKDF2.
+ * @param {*} keyBytes - Tham số đầu vào `keyBytes`.
+ * @param {*} msgBytes - Tham số đầu vào `msgBytes`.
+ * @returns {Array<number>}
+ */
 function hmacSha512Bytes_(keyBytes, msgBytes) {
   const rawKey = Array.isArray(keyBytes) || keyBytes instanceof Uint8Array ? keyBytes : utf8StringToBytes_(keyBytes);
   const rawMsg = Array.isArray(msgBytes) || msgBytes instanceof Uint8Array ? msgBytes : utf8StringToBytes_(msgBytes);
@@ -3488,6 +3756,14 @@ function hmacSha512Bytes_(keyBytes, msgBytes) {
   return sha512FinalizeFromState_(oH, oL, innerHash, 128);
 }
 
+/**
+ * Cài đặt chuẩn PBKDF2-HMAC-SHA-512 (RFC 2898, 10.000 vòng lặp, salt 16 byte) để băm mật khẩu chống dò bảng cầu vồng.
+ * @param {*} passwordStr - Tham số đầu vào `passwordStr`.
+ * @param {*} saltHex - Tham số đầu vào `saltHex`.
+ * @param {*} iterations - Tham số đầu vào `iterations`.
+ * @param {*} keyBytes - Tham số đầu vào `keyBytes`.
+ * @returns {string}
+ */
 function pbkdf2HmacSha512Hex_(passwordStr, saltHex, iterations, keyBytes) {
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
   const passBytes = utf8StringToBytes_(passwordStr);
@@ -3586,6 +3862,12 @@ function pbkdf2HmacSha512Hex_(passwordStr, saltHex, iterations, keyBytes) {
   return bytesToHex_(dk);
 }
 
+/**
+ * So sánh hai chuỗi mật mã trong thời gian hằng số nhằm ngăn chặn tấn công đo thời gian (Timing Attack).
+ * @param {*} a - Tham số đầu vào `a`.
+ * @param {*} b - Tham số đầu vào `b`.
+ * @returns {boolean}
+ */
 function timingSafeEqualStr_(a, b) {
   const sa = String(a === null || a === undefined ? "" : a);
   const sb = String(b === null || b === undefined ? "" : b);
@@ -3599,10 +3881,21 @@ function timingSafeEqualStr_(a, b) {
   return diff === 0;
 }
 
+/**
+ * Kiểm tra chuỗi băm mật khẩu có đang ở định dạng SHA-256 64 ký tự đời cũ cần nâng cấp Lazy Migration hay không.
+ * @param {*} val - Tham số đầu vào `val`.
+ * @returns {boolean}
+ */
 function isLegacySha256Hex_(val) {
   return /^[a-f0-9]{64}$/i.test(String(val || "").trim());
 }
 
+/**
+ * Sinh muối ngẫu nhiên 16 byte và băm mật khẩu theo định dạng chuẩn pbkdf2_sha512$<iterations>$<saltHex>$<derivedHex>.
+ * @param {*} plainPassword - Tham số đầu vào `plainPassword`.
+ * @param {*} iterationsOpt - Tham số đầu vào `iterationsOpt`.
+ * @returns {string}
+ */
 function hashPasswordPbkdf2_(plainPassword, iterationsOpt) {
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
   const prefix = String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512");
@@ -3614,6 +3907,14 @@ function hashPasswordPbkdf2_(plainPassword, iterationsOpt) {
   return prefix + "$" + iters + "$" + saltHex + "$" + hashHex;
 }
 
+/**
+ * Xác minh mật khẩu đầu vào đối chiếu cả định dạng mới PBKDF2-HMAC-SHA-512 lẫn SHA-256 cũ, đồng thời báo cờ cần nâng cấp ngầm.
+ * @param {*} plainUsername - Tham số đầu vào `plainUsername`.
+ * @param {*} plainPassword - Tham số đầu vào `plainPassword`.
+ * @param {*} legacyAuthHashOpt - Tham số đầu vào `legacyAuthHashOpt`.
+ * @param {*} storedAuthHash - Tham số đầu vào `storedAuthHash`.
+ * @returns {Object}
+ */
 function verifyPasswordAgainstRecord_(plainUsername, plainPassword, legacyAuthHashOpt, storedAuthHash) {
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
   const prefix = String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512");
@@ -3665,6 +3966,13 @@ function verifyPasswordAgainstRecord_(plainUsername, plainPassword, legacyAuthHa
   return { matched: false, needsUpgrade: false };
 }
 
+/**
+ * Đối chiếu định danh đăng nhập theo cả tên đăng nhập rõ (v49) lẫn mã băm SHA-256 cũ.
+ * @param {*} u - Tham số đầu vào `u`.
+ * @param {*} plainUsername - Tham số đầu vào `plainUsername`.
+ * @param {*} legacyUserHashOpt - Tham số đầu vào `legacyUserHashOpt`.
+ * @returns {boolean}
+ */
 function matchesUserLoginIdentifier_(u, plainUsername, legacyUserHashOpt) {
   if (!u) return false;
   const stored = String(u.userHash || "").trim().toLowerCase();
@@ -3684,6 +3992,14 @@ function matchesUserLoginIdentifier_(u, plainUsername, legacyUserHashOpt) {
   return false;
 }
 
+/**
+ * Kiểm tra trùng lặp tên đăng nhập trong danh sách nhân sự khi tạo mới hoặc đổi tên đăng nhập.
+ * @param {*} users - Tham số đầu vào `users`.
+ * @param {*} candidateUsername - Tham số đầu vào `candidateUsername`.
+ * @param {*} excludeUserId - Tham số đầu vào `excludeUserId`.
+ * @param {*} candidateUserHashOpt - Tham số đầu vào `candidateUserHashOpt`.
+ * @returns {boolean}
+ */
 function isDuplicateUsernameInList_(users, candidateUsername, excludeUserId, candidateUserHashOpt) {
   if (!Array.isArray(users)) return false;
   const cleanUser = String(candidateUsername || "").trim().toLowerCase();
@@ -3697,6 +4013,11 @@ function isDuplicateUsernameInList_(users, candidateUsername, excludeUserId, can
   });
 }
 
+/**
+ * Sinh 2 ký tự viết tắt ảnh đại diện thống nhất với quy tắc trên trình duyệt.
+ * @param {*} fullName - Tham số đầu vào `fullName`.
+ * @returns {string}
+ */
 function generateAvatarInitialsBackend_(fullName) {
   const clean = String(fullName || "").trim();
   if (!clean) return "NS";
@@ -3709,6 +4030,11 @@ function generateAvatarInitialsBackend_(fullName) {
   return (secondLast + last).toUpperCase();
 }
 
+/**
+ * Ràng buộc thời gian chờ tự đăng xuất (idleTimeoutSec) trong khoảng hợp lệ 5–300 giây.
+ * @param {*} val - Tham số đầu vào `val`.
+ * @returns {number}
+ */
 function clampIdleTimeoutSec_(val) {
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
   const defaultSec = Number(secCfg.DEFAULT_IDLE_TIMEOUT_SEC || 300);
@@ -3724,10 +4050,20 @@ function clampIdleTimeoutSec_(val) {
   return Math.min(maxSec, Math.max(minSec, Math.round(num)));
 }
 
+/**
+ * Xác định vai trò có phải cấp Quản trị hệ thống (toàn quyền phân cấp cao nhất) hay không.
+ * @param {*} role - Tham số đầu vào `role`.
+ * @returns {boolean}
+ */
 function isSystemAdminRole_(role) {
   return String(role || "").trim().toLowerCase() === "quản trị hệ thống";
 }
 
+/**
+ * Đếm số lượng tài khoản Quản trị hệ thống đang hoạt động (ACTIVE) để thực thi chốt bảo vệ tối thiểu 2 Quản trị hệ thống.
+ * @param {*} users - Tham số đầu vào `users`.
+ * @returns {number}
+ */
 function countActiveVisibleSystemAdmins_(users) {
   if (!Array.isArray(users)) return 0;
   let count = 0;
@@ -3740,6 +4076,12 @@ function countActiveVisibleSystemAdmins_(users) {
   return count;
 }
 
+/**
+ * Sinh ma trận phân quyền chuẩn mặc định phía Backend tương ứng với từng vai trò nghiệp vụ.
+ * @param {*} role - Tham số đầu vào `role`.
+ * @param {*} isRoot - Tham số đầu vào `isRoot`.
+ * @returns {Object}
+ */
 function getDefaultPermissionsForRoleBackend_(role, isRoot) {
   const defaultIdleSec = ODOMS_CONFIG.AUTH_SECURITY.DEFAULT_IDLE_TIMEOUT_SEC || 300;
   const r = String(role || "").trim();
@@ -3812,6 +4154,12 @@ function getDefaultPermissionsForRoleBackend_(role, isRoot) {
   };
 }
 
+/**
+ * Khởi tạo cấu hình quyền Chỉ Xem & khóa Chế độ thử nghiệm cho tài khoản khách đăng nhập lần đầu bằng Google.
+ * @param {*} guestNum - Tham số đầu vào `guestNum`.
+ * @param {*} googleName - Tham số đầu vào `googleName`.
+ * @returns {Object}
+ */
 function getGoogleGuestPermissionsBackend_(guestNum, googleName) {
   const defaultIdleSec = ODOMS_CONFIG.AUTH_SECURITY.DEFAULT_IDLE_TIMEOUT_SEC || 300;
   return {
@@ -3846,6 +4194,14 @@ function getGoogleGuestPermissionsBackend_(guestNum, googleName) {
   };
 }
 
+/**
+ * Chuẩn hóa đầy đủ JSON phân quyền lưu trong cột PhanQuyenChiTiet của bảng NhanSu.
+ * @param {*} raw - Tham số đầu vào `raw`.
+ * @param {*} role - Tham số đầu vào `role`.
+ * @param {*} isRoot - Tham số đầu vào `isRoot`.
+ * @param {*} isHiddenBackup - Tham số đầu vào `isHiddenBackup`.
+ * @returns {Object}
+ */
 function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
   let parsed = raw;
   if (typeof raw === "string") {
@@ -3911,6 +4267,10 @@ function normalizePermissionsBackend_(raw, role, isRoot, isHiddenBackup) {
   return out;
 }
 
+/**
+ * Trả về danh sách tài khoản khởi tạo chuẩn của hệ thống (6 nhân sự vận hành USR-001–USR-006 và Quản trị hệ thống USR-010).
+ * @returns {Array<Object>}
+ */
 function getDefaultSeedUsersBackend_() {
   const ownerEmail = getEffectiveOwnerEmail_();
   const defs = [
@@ -3923,7 +4283,7 @@ function getDefaultSeedUsersBackend_() {
       role: "Chuyên viên Vận hành",
       department: "Phòng Vận hành Đa kênh",
       shift: "Ca Hành chính (08:00 - 17:00)",
-      isRoot: true,
+      isRoot: false,
       isHiddenBackup: false,
       verifyChannel: ownerEmail,
       createdAt: "2026-10-01 08:00:00"
@@ -3999,6 +4359,20 @@ function getDefaultSeedUsersBackend_() {
       createdAt: "2026-10-16 08:00:00"
     },
     {
+      id: "USR-010",
+      userHash: "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918",
+      authHash: "bf6b5bdb74c79ece9fc0ad0ac9fb0359f9555d4f35a83b2e6ec69ae99e09603d",
+      fullName: "Admin",
+      avatar: "AD",
+      role: "Quản trị hệ thống",
+      department: "Phòng Vận hành Đa kênh",
+      shift: "Ca Hành chính (08:00 - 17:00)",
+      isRoot: true,
+      isHiddenBackup: false,
+      verifyChannel: "",
+      createdAt: "2026-10-01 07:30:00"
+    },
+    {
       id: ODOMS_CONFIG.AUTH_SECURITY.HIDDEN_BACKUP_ID,
       userHash: "c2a4d54155fbcd0d78a7e658e180d4debbc46b1921b638603174ba21dd15f043",
       authHash: "f29f759b2684cb66bbd256b9892a83cf9b8e06167018601e529851c0c6aea690",
@@ -4040,6 +4414,11 @@ function getDefaultSeedUsersBackend_() {
   });
 }
 
+/**
+ * Phân tích chuỗi JSON cột ThietBiTinCay thành mảng thiết bị đã xác thực.
+ * @param {*} raw - Tham số đầu vào `raw`.
+ * @returns {Array<Object>}
+ */
 function parseTrustedDevicesJson_(raw) {
   if (Array.isArray(raw)) return raw;
   const str = String(raw || "").trim();
@@ -4052,6 +4431,11 @@ function parseTrustedDevicesJson_(raw) {
   }
 }
 
+/**
+ * Chuyển đổi 1 dòng dữ liệu bảng NhanSu (19 cột) thành đối tượng tài khoản nội bộ hoàn chỉnh.
+ * @param {*} u - Tham số đầu vào `u`.
+ * @returns {Object}
+ */
 function parseUserSheetRowBackend_(u) {
   const isHiddenRaw = pickVal(u, ["TaiKhoanDuPhongAn", "isHiddenBackup"], false);
   const isHiddenBackup = isHiddenRaw === true || String(isHiddenRaw).toLowerCase() === "true";
@@ -4092,6 +4476,11 @@ function parseUserSheetRowBackend_(u) {
   };
 }
 
+/**
+ * Lọc sạch toàn bộ trường nhạy cảm (authHash, salt, thiết bị tin cậy chi tiết, kênh nhận mã nguyên văn) trước khi trả về trình duyệt.
+ * @param {*} u - Tham số đầu vào `u`.
+ * @returns {Object}
+ */
 function sanitizeUserProfileForClient_(u) {
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY || {};
   const pbkdf2Prefix = String(secCfg.PBKDF2_PREFIX || "pbkdf2_sha512") + "$";
@@ -4143,6 +4532,13 @@ function sanitizeUserProfileForClient_(u) {
   };
 }
 
+/**
+ * Nhận diện và loại trừ bản ghi cũ không còn thuộc phạm vi dữ liệu chuẩn khi nâng cấp bảng NhanSu/NhatKy.
+ * @param {*} usernameStr - Tham số đầu vào `usernameStr`.
+ * @param {*} fullNameStr - Tham số đầu vào `fullNameStr`.
+ * @param {*} actionStr - Tham số đầu vào `actionStr`.
+ * @returns {boolean}
+ */
 function isLegacyExcludedEntry_(usernameStr, fullNameStr, actionStr) {
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
   const uHashTarget = secCfg.LEGACY_EXCLUDED_USER_HASH;
@@ -4168,6 +4564,11 @@ function isLegacyExcludedEntry_(usernameStr, fullNameStr, actionStr) {
   return false;
 }
 
+/**
+ * Kiểm tra định danh tác nhân kỹ thuật nội bộ phục vụ chuẩn hóa ghi vết nhật ký.
+ * @param {*} rawActor - Tham số đầu vào `rawActor`.
+ * @returns {boolean}
+ */
 function isHiddenBackupActorId_(rawActor) {
   const s = String(rawActor || "").trim();
   if (!s) return false;
@@ -4179,6 +4580,11 @@ function isHiddenBackupActorId_(rawActor) {
   return sha256HexBackend_(s.toLowerCase()) === secCfg.HIDDEN_BACKUP_USER_HASH;
 }
 
+/**
+ * Mở SpreadsheetApp theo cơ chế lười (lazy-loading) để các tác vụ thuần CacheService không tốn thời gian mở bảng tính.
+ * @param {*} existingSs - Tham số đầu vào `existingSs`.
+ * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet}
+ */
 function getSpreadsheetLazy_(existingSs) {
   if (existingSs) return existingSs;
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -4189,10 +4595,18 @@ function getSpreadsheetLazy_(existingSs) {
   return ss;
 }
 
+/**
+ * Truy cập nhanh Spreadsheet hiện hành của Google Apps Script.
+ * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet}
+ */
 function getSpreadsheetFast_() {
   return getSpreadsheetLazy_(null);
 }
 
+/**
+ * Xóa bộ đệm danh sách nhân sự (ODOMS_NHANSU_CACHE_V1) trên CacheService ngay sau khi bảng NhanSu thay đổi.
+ * @returns {void}
+ */
 function invalidateUsersCache_() {
   const cache = getScriptCacheSafe_();
   if (!cache) return;
@@ -4201,6 +4615,11 @@ function invalidateUsersCache_() {
   } catch (e) {}
 }
 
+/**
+ * Đếm số tài khoản khách đăng nhập qua Google đang ở trạng thái chờ phê duyệt (PENDING).
+ * @param {*} usersList - Tham số đầu vào `usersList`.
+ * @returns {number}
+ */
 function countPendingGoogleGuests_(usersList) {
   if (!Array.isArray(usersList)) return 0;
   let count = 0;
@@ -4216,6 +4635,11 @@ function countPendingGoogleGuests_(usersList) {
   return count;
 }
 
+/**
+ * Tăng chỉ số phiên bản dữ liệu (ODOMS_DATA_VERSION_V1) trên CacheService giúp các trình duyệt nhận biết thay đổi qua HEARTBEAT.
+ * @param {*} pendingGuestsCountOpt - Tham số đầu vào `pendingGuestsCountOpt`.
+ * @returns {string}
+ */
 function bumpDataVersionCache_(pendingGuestsCountOpt) {
   const cache = getScriptCacheSafe_();
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
@@ -4246,6 +4670,11 @@ function bumpDataVersionCache_(pendingGuestsCountOpt) {
   return nextVer;
 }
 
+/**
+ * Đánh dấu trạng thái đang truy cập trực tuyến của nhân sự trên CacheService (PRESENCE_*, TTL 40 giây, không mở SpreadsheetApp).
+ * @param {*} userObj - Tham số đầu vào `userObj`.
+ * @returns {void}
+ */
 function markUserPresenceOnline_(userObj) {
   if (!userObj || !userObj.id || userObj.isHiddenBackup) return false;
   const cache = getScriptCacheSafe_();
@@ -4261,6 +4690,11 @@ function markUserPresenceOnline_(userObj) {
   }
 }
 
+/**
+ * Xóa ngay cờ hiện diện trực tuyến của nhân sự trên CacheService khi đăng xuất hoặc bị khóa/từ chối.
+ * @param {*} userId - Tham số đầu vào `userId`.
+ * @returns {void}
+ */
 function clearUserPresence_(userId) {
   const cleanId = String(userId || "").trim();
   if (!cleanId) return false;
@@ -4276,6 +4710,11 @@ function clearUserPresence_(userId) {
   }
 }
 
+/**
+ * Tổng hợp danh sách mã nhân sự đang truy cập trực tuyến từ CacheService cho giao diện Nhân sự.
+ * @param {*} cache - Tham số đầu vào `cache`.
+ * @returns {Array<string>}
+ */
 function getOnlineVisibleUserIdsFromCache_(cache) {
   const activeCache = cache || getScriptCacheSafe_();
   if (!activeCache) return [];
@@ -4332,6 +4771,11 @@ function getOnlineVisibleUserIdsFromCache_(cache) {
   return onlineIds;
 }
 
+/**
+ * Chuẩn hóa chuỗi thời hạn tạm khóa tài khoản về định dạng thống nhất DD/MM/YYYY HH:mm hoặc Cho đến khi mở lại.
+ * @param {*} rawStr - Tham số đầu vào `rawStr`.
+ * @returns {string}
+ */
 function normalizeSuspendUntilInput_(rawStr) {
   const s = String(rawStr || "").trim();
   if (!s || /^Cho đến khi mở lại$/i.test(s)) {
@@ -4350,6 +4794,11 @@ function normalizeSuspendUntilInput_(rawStr) {
   return dd + "/" + mm + "/" + yyyy;
 }
 
+/**
+ * Phân tích mốc thời hạn tạm khóa sang timestamp millisecond để so sánh hết hạn.
+ * @param {*} suspendUntilStr - Tham số đầu vào `suspendUntilStr`.
+ * @returns {number|null}
+ */
 function parseSuspendUntilMs_(suspendUntilStr) {
   const raw = String(suspendUntilStr || "").trim();
   if (!raw) return null;
@@ -4389,6 +4838,12 @@ function parseSuspendUntilMs_(suspendUntilStr) {
   return dt.getTime();
 }
 
+/**
+ * Kiểm tra tài khoản đang tạm khóa có thời hạn đã đến mốc tự động mở khóa lại hay chưa.
+ * @param {*} userObj - Tham số đầu vào `userObj`.
+ * @param {*} nowMsOpt - Tham số đầu vào `nowMsOpt`.
+ * @returns {boolean}
+ */
 function isTemporarySuspensionExpired_(userObj, nowMsOpt) {
   if (!userObj) return false;
   if (String(userObj.status || "").trim().toUpperCase() !== "INACTIVE") return false;
@@ -4402,6 +4857,13 @@ function isTemporarySuspensionExpired_(userObj, nowMsOpt) {
   return untilMs <= nowMs;
 }
 
+/**
+ * Tự động mở khóa tài khoản về trạng thái ACTIVE khi đã quá hạn tạm khóa và ghi nhận vào bảng NhatKy.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} userObj - Tham số đầu vào `userObj`.
+ * @param {*} clientIpOpt - Tham số đầu vào `clientIpOpt`.
+ * @returns {boolean}
+ */
 function autoUnlockExpiredSuspensionForUser_(ss, userObj, clientIpOpt) {
   if (!userObj || !userObj.id || !isTemporarySuspensionExpired_(userObj)) return false;
   const activeSs = getSpreadsheetLazy_(ss);
@@ -4436,6 +4898,11 @@ function autoUnlockExpiredSuspensionForUser_(ss, userObj, clientIpOpt) {
   return true;
 }
 
+/**
+ * Xử lý nhịp tim thời gian thực HEARTBEAT thuần CacheService (0ms mở Sheet), trả trạng thái phiên, dataVersion, idleTimeoutSec và danh sách trực tuyến.
+ * @param {*} sessionToken - Tham số đầu vào `sessionToken`.
+ * @returns {Object}
+ */
 function handleHeartbeatFast_(sessionToken) {
   const cleanTok = String(sessionToken || "").trim();
   const check = lookupValidSessionRecord_(null, cleanTok);
@@ -4519,6 +4986,11 @@ function handleHeartbeatFast_(sessionToken) {
   };
 }
 
+/**
+ * Đọc danh sách đầy đủ tài khoản nội bộ từ trang tính NhanSu (tự kích hoạt autoEncrypt nếu có ô tạm).
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {Array<Object>}
+ */
 function readAllInternalUsers_(ss) {
   const rows = readSheetObjects(ss, ODOMS_CONFIG.SHEETS.USERS);
   return rows.map(function (u) {
@@ -4526,6 +4998,11 @@ function readAllInternalUsers_(ss) {
   });
 }
 
+/**
+ * Đọc danh sách tài khoản nội bộ ưu tiên từ CacheService (TTL 120s) trước khi truy cập SpreadsheetApp.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {Array<Object>}
+ */
 function getCachedInternalUsers_(ss) {
   const cache = getScriptCacheSafe_();
   const secCfg = ODOMS_CONFIG.AUTH_SECURITY;
@@ -4555,6 +5032,11 @@ function getCachedInternalUsers_(ss) {
   return users;
 }
 
+/**
+ * Bọc thao tác ghi bảng tính trong khóa ngắn LockService.getScriptLock() chống xung đột ghi đồng thời.
+ * @param {*} fn - Tham số đầu vào `fn`.
+ * @returns {*}
+ */
 function withShortSheetLock_(fn) {
   const lock = LockService.getScriptLock();
   let hasLock = false;
@@ -4572,6 +5054,13 @@ function withShortSheetLock_(fn) {
   }
 }
 
+/**
+ * Cập nhật cục bộ đúng ô ThietBiTinCay của 1 tài khoản trên bảng NhanSu mà không ghi lại toàn bảng.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} userId - Tham số đầu vào `userId`.
+ * @param {*} activeDevices - Tham số đầu vào `activeDevices`.
+ * @returns {boolean}
+ */
 function updateSingleUserTrustedDevicesCell_(ss, userId, activeDevices) {
   if (!userId) return false;
   const activeSs = getSpreadsheetLazy_(ss);
@@ -4602,6 +5091,14 @@ function updateSingleUserTrustedDevicesCell_(ss, userId, activeDevices) {
   });
 }
 
+/**
+ * Cập nhật cục bộ các ô định danh và mật khẩu đã băm PBKDF2 của 1 tài khoản (phục vụ Lazy Migration).
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} userId - Tham số đầu vào `userId`.
+ * @param {*} nextUserHash - Tham số đầu vào `nextUserHash`.
+ * @param {*} nextAuthHash - Tham số đầu vào `nextAuthHash`.
+ * @returns {boolean}
+ */
 function updateSingleUserAuthCells_(ss, userId, nextUserHash, nextAuthHash) {
   if (!userId) return false;
   const activeSs = getSpreadsheetLazy_(ss);
@@ -4650,6 +5147,11 @@ function updateSingleUserAuthCells_(ss, userId, nextUserHash, nextAuthHash) {
   });
 }
 
+/**
+ * Quét hai cột TenDangNhapTam và MatKhauTam trên bảng NhanSu, tự động băm PBKDF2-HMAC-SHA-512 và xóa chữ rõ thành Đã mã hóa.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @returns {number}
+ */
 function autoEncryptTempCredentials_(ss) {
   const activeSs = getSpreadsheetLazy_(ss);
   if (!activeSs) return 0;
@@ -4700,6 +5202,11 @@ function autoEncryptTempCredentials_(ss) {
   return changedCount;
 }
 
+/**
+ * Hàm xử lý kích hoạt tự động mã hóa khi quản trị viên nhập tay mật khẩu tạm trực tiếp trên Google Sheets.
+ * @param {*} e - Tham số đầu vào `e`.
+ * @returns {void}
+ */
 function onEditAutoEncrypt_(e) {
   try {
     if (e && e.range && typeof e.range.getSheet === "function") {
@@ -4715,6 +5222,11 @@ function onEditAutoEncrypt_(e) {
   }
 }
 
+/**
+ * Trigger đơn giản của Google Sheets tự động gọi onEditAutoEncrypt_ khi ô trên bảng NhanSu bị chỉnh sửa.
+ * @param {*} e - Tham số đầu vào `e`.
+ * @returns {void}
+ */
 function onEdit(e) {
   onEditAutoEncrypt_(e);
   try {
@@ -4744,6 +5256,10 @@ function onEdit(e) {
   }
 }
 
+/**
+ * Hàm nâng cấp bảo mật 1 lần chuẩn hóa bảng NhanSu 19 cột, giữ nguyên mật khẩu cũ của các tài khoản hiện có và chống tự khóa ngoài.
+ * @returns {Object}
+ */
 function upgradeAuthSecurityV5() {
   const lock = LockService.getScriptLock();
   let hasLock = false;
@@ -4769,6 +5285,7 @@ function upgradeAuthSecurityV5() {
     const oldAuthHashByUserHash = {};
     const extraUsers = [];
     const oldByUserHash = {};
+    const oldById = {};
     const excludedUserHash = ODOMS_CONFIG.AUTH_SECURITY.LEGACY_EXCLUDED_USER_HASH;
 
     oldUsersRaw.forEach(function (r) {
@@ -4783,9 +5300,9 @@ function upgradeAuthSecurityV5() {
       if (legacyU && legacyP) {
         oldAuthHashByUserHash[legacyUHash] = sha256HexBackend_(legacyU + ":" + legacyP);
       }
-      if (legacyUHash && !seedUserHashSet[legacyUHash]) {
+      if (legacyUHash && !seedUserHashSet[legacyUHash] && !(idStr && seedIdSet[idStr])) {
         const parsedExtra = parseUserSheetRowBackend_(r);
-        if (!parsedExtra.id) parsedExtra.id = idStr || "USR-" + (10 + extraUsers.length);
+        if (!parsedExtra.id) parsedExtra.id = idStr || "USR-" + (11 + extraUsers.length);
         extraUsers.push(parsedExtra);
       } else if (!legacyU && idStr && !seedIdSet[idStr]) {
         extraUsers.push(parseUserSheetRowBackend_(r));
@@ -4796,14 +5313,18 @@ function upgradeAuthSecurityV5() {
       if (p.userHash && p.userHash !== excludedUserHash) {
         oldByUserHash[p.userHash] = { profile: p, hasRawPerms: hasRawPerms };
       }
+      if (p.id && p.userHash !== excludedUserHash) {
+        oldById[p.id] = { profile: p, hasRawPerms: hasRawPerms };
+      }
     });
 
     const upgradedUsers = baseSeeds.map(function (seedU) {
-      const existingWrap = oldByUserHash[seedU.userHash] || null;
+      const existingWrap = oldByUserHash[seedU.userHash] || oldById[seedU.id] || null;
       const existing = existingWrap ? existingWrap.profile : null;
       if (oldAuthHashByUserHash[seedU.userHash]) {
         seedU.authHash = oldAuthHashByUserHash[seedU.userHash];
-      } else if (existing && existing.authHash && existing.userHash === seedU.userHash) {
+      } else if (existing && existing.authHash && (existing.userHash === seedU.userHash || existing.id === seedU.id)) {
+        if (existing.userHash) seedU.userHash = existing.userHash;
         seedU.authHash = existing.authHash;
       }
       if (existing) {
@@ -4865,6 +5386,12 @@ function upgradeAuthSecurityV5() {
   }
 }
 
+/**
+ * Chèn 1 dòng nhật ký bảo mật/nghiệp vụ mới lên đầu bảng NhatKy (giữ giới hạn 100 dòng) kèm DiaChiMang.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} entry - Tham số đầu vào `entry`.
+ * @returns {boolean}
+ */
 function appendAuditLogRow_(ss, entry) {
   if (!entry) return false;
   const isHidden = Boolean(entry.isHiddenBackup);
@@ -4939,6 +5466,10 @@ function appendAuditLogRow_(ss, entry) {
   });
 }
 
+/**
+ * Đọc danh sách IP tĩnh văn phòng được tin cậy từ ScriptProperties (TRUSTED_OFFICE_IPS).
+ * @returns {Array<string>}
+ */
 function getTrustedOfficeIps_() {
   const props = getScriptPropsSafe_();
   if (!props) return [];
@@ -4952,6 +5483,11 @@ function getTrustedOfficeIps_() {
     .filter(Boolean);
 }
 
+/**
+ * Che ẩn một phần địa chỉ Email hoặc Telegram Chat ID trước khi trả về trình duyệt để bảo vệ thông tin cá nhân.
+ * @param {*} channelStr - Tham số đầu vào `channelStr`.
+ * @returns {string}
+ */
 function maskVerifyChannel_(channelStr) {
   const s = String(channelStr || "").trim();
   if (!s) return "";
@@ -4966,6 +5502,11 @@ function maskVerifyChannel_(channelStr) {
   return s.slice(0, 2) + "****" + s.slice(-3);
 }
 
+/**
+ * Mã hóa ký tự HTML đặc biệt khi dựng mẫu email xác thực OTP tránh lỗi hiển thị hoặc chèn mã.
+ * @param {*} str - Tham số đầu vào `str`.
+ * @returns {string}
+ */
 function escapeHtmlEmail_(str) {
   return String(str || "")
     .replace(/&/g, "&amp;")
@@ -4975,6 +5516,14 @@ function escapeHtmlEmail_(str) {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * Gửi mã xác thực OTP 6 chữ số ra bên ngoài qua dịch vụ Gmail (MailApp.sendEmail) hoặc External API Telegram Bot (UrlFetchApp.fetch).
+ * @param {*} channelStr - Tham số đầu vào `channelStr`.
+ * @param {*} code6 - Tham số đầu vào `code6`.
+ * @param {*} fullName - Tham số đầu vào `fullName`.
+ * @param {*} clientIp - Tham số đầu vào `clientIp`.
+ * @returns {Object}
+ */
 function sendSecurityOtpMessage_(channelStr, code6, fullName, clientIp) {
   const target = String(channelStr || "").trim();
   if (!target) {
@@ -5040,6 +5589,7 @@ function sendSecurityOtpMessage_(channelStr, code6, fullName, clientIp) {
 
     try {
       if (typeof MailApp !== "undefined" && MailApp && typeof MailApp.sendEmail === "function") {
+        // [EXTERNAL API] Google MailApp.sendEmail — Gửi email chứa mã xác thực OTP 6 chữ số qua dịch vụ Gmail
         MailApp.sendEmail({
           to: target,
           name: "Hệ thống ODOMS",
@@ -5076,6 +5626,7 @@ function sendSecurityOtpMessage_(channelStr, code6, fullName, clientIp) {
   try {
     if (typeof UrlFetchApp !== "undefined" && UrlFetchApp && typeof UrlFetchApp.fetch === "function") {
       const apiUrl = "https://api.telegram.org/bot" + botToken + "/sendMessage";
+      // [EXTERNAL API] POST https://api.telegram.org/bot<TOKEN>/sendMessage — Gửi mã OTP 6 chữ số qua Telegram Bot API
       const resp = UrlFetchApp.fetch(apiUrl, {
         method: "post",
         contentType: "application/json",
@@ -5101,6 +5652,11 @@ function sendSecurityOtpMessage_(channelStr, code6, fullName, clientIp) {
   }
 }
 
+/**
+ * Khởi tạo phiên làm việc phía máy chủ (sessionToken) lưu trong CacheService với thời hạn 6 giờ.
+ * @param {*} user - Tham số đầu vào `user`.
+ * @returns {string}
+ */
 function createServerSession_(user) {
   const cache = getScriptCacheSafe_();
   const token = generateRandomHexToken_(24);
@@ -5127,6 +5683,11 @@ function createServerSession_(user) {
   return token;
 }
 
+/**
+ * Đánh dấu mốc thu hồi phiên REVOKED_AT trên CacheService để vô hiệu hóa lập tức mọi phiên đang mở của tài khoản.
+ * @param {*} userId - Tham số đầu vào `userId`.
+ * @returns {void}
+ */
 function revokeAllServerSessionsForUser_(userId) {
   const cache = getScriptCacheSafe_();
   if (cache && userId) {
@@ -5137,6 +5698,12 @@ function revokeAllServerSessionsForUser_(userId) {
   clearUserPresence_(userId);
 }
 
+/**
+ * Kiểm tra hiệu lực sessionToken trên CacheService, đối chiếu mốc thu hồi và trả về hồ sơ nhân sự tương ứng.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} sessionToken - Tham số đầu vào `sessionToken`.
+ * @returns {Object|null}
+ */
 function lookupValidSessionRecord_(ss, sessionToken) {
   const cleanTok = String(sessionToken || "").trim();
   const cache = getScriptCacheSafe_();
@@ -5190,6 +5757,11 @@ function lookupValidSessionRecord_(ss, sessionToken) {
   return { ok: true, actor: foundUser };
 }
 
+/**
+ * Xác thực nhanh sessionToken khi trình duyệt đính kèm trong các yêu cầu đọc/đồng bộ.
+ * @param {*} sessionToken - Tham số đầu vào `sessionToken`.
+ * @returns {Object}
+ */
 function validateClientSessionIfProvided_(sessionToken) {
   const cleanTok = String(sessionToken || "").trim();
   if (!cleanTok) {
@@ -5206,6 +5778,12 @@ function validateClientSessionIfProvided_(sessionToken) {
   return { ok: true, user: check.actor };
 }
 
+/**
+ * Kiểm tra sessionToken bắt buộc và quyền thao tác phân hệ Nhân sự (staff.act) trước mọi thao tác trên cổng STAFF_*.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} sessionToken - Tham số đầu vào `sessionToken`.
+ * @returns {Object}
+ */
 function verifyStaffAdminSession_(ss, sessionToken) {
   const check = lookupValidSessionRecord_(ss, sessionToken);
   if (!check.ok) {
@@ -5222,6 +5800,11 @@ function verifyStaffAdminSession_(ss, sessionToken) {
   return { ok: true, actor: actor };
 }
 
+/**
+ * Lọc bỏ các thiết bị tin cậy đã vượt quá thời hạn 30 ngày.
+ * @param {*} devicesList - Tham số đầu vào `devicesList`.
+ * @returns {Array<Object>}
+ */
 function pruneExpiredTrustedDevices_(devicesList) {
   const nowMs = Date.now();
   return (Array.isArray(devicesList) ? devicesList : []).filter(function (d) {
@@ -5233,6 +5816,12 @@ function pruneExpiredTrustedDevices_(devicesList) {
   });
 }
 
+/**
+ * Xử lý cổng đăng nhập AUTH_LOGIN: chống dò mật khẩu (Rate Limit 5 lần/15 phút), kiểm tra PBKDF2/SHA-256 + Lazy Migration, kiểm tra IP tĩnh/thiết bị tin cậy hoặc phát mã OTP 6 số.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthLogin_(ss, payload) {
   const p = payload || {};
   const rawUsername = String(p.username || "").trim().toLowerCase();
@@ -5513,6 +6102,11 @@ function handleAuthLogin_(ss, payload) {
 }
 
 // Fast-path xử lý thuần CacheService cho VERIFY mã 6 số & CONFIRM_TRUST(CANCEL/CANCEL_PENDING)
+/**
+ * Xử lý nhanh bước xác minh mã OTP 6 số (mode VERIFY) hoàn toàn trên CacheService không cần mở SpreadsheetApp.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthVerifyOtpFast_(payload) {
   const p = payload || {};
   const mode = String(p.mode || "VERIFY").toUpperCase();
@@ -5620,6 +6214,12 @@ function handleAuthVerifyOtpFast_(payload) {
   };
 }
 
+/**
+ * Xử lý cổng AUTH_VERIFY_OTP (gửi lại mã RESEND, xác minh VERIFY và lưu quyết định tin cậy thiết bị CONFIRM_TRUST 30 ngày).
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthVerifyOtp_(ss, payload) {
   const p = payload || {};
   const mode = String(p.mode || "VERIFY").toUpperCase();
@@ -5828,6 +6428,12 @@ function handleAuthVerifyOtp_(ss, payload) {
   };
 }
 
+/**
+ * Xử lý cổng đăng nhập nhanh 1 chạm AUTH_TRUST_LOGIN bằng deviceTrustToken còn hiệu lực.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthTrustLogin_(ss, payload) {
   const p = payload || {};
   const userId = String(p.userId || "").trim();
@@ -5902,6 +6508,13 @@ function handleAuthTrustLogin_(ss, payload) {
   };
 }
 
+/**
+ * Hoàn tất cấp phiên làm việc sau khi hộp thư Google khớp với một tài khoản hiện có trong bảng NhanSu.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} found - Tham số đầu vào `found`.
+ * @param {*} clientIp - Tham số đầu vào `clientIp`.
+ * @returns {Object}
+ */
 function completeGoogleMatchedUserLogin_(ss, found, clientIp) {
   if (found && found.status !== "ACTIVE") {
     autoUnlockExpiredSuspensionForUser_(ss, found, clientIp);
@@ -5949,6 +6562,11 @@ function completeGoogleMatchedUserLogin_(ss, found, clientIp) {
   };
 }
 
+/**
+ * Xử lý cổng AUTH_GOOGLE_LOGIN: gọi External API Google OAuth2 TokenInfo (https://oauth2.googleapis.com/tokeninfo) xác thực ID Token, đối chiếu tài khoản hoặc tạo mới hồ sơ Khách tham quan chờ duyệt.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthGoogleLogin_(payload) {
   const p = payload || {};
   const idToken = String(p.idToken || "").trim();
@@ -5981,6 +6599,7 @@ function handleAuthGoogleLogin_(payload) {
   let resp = null;
   try {
     resp = UrlFetchApp.fetch(
+      // [EXTERNAL API] GET https://oauth2.googleapis.com/tokeninfo — Xác thực chữ ký, aud, iss và hạn dùng Google OAuth2 ID Token
       "https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken),
       { muteHttpExceptions: true }
     );
@@ -6168,6 +6787,11 @@ function handleAuthGoogleLogin_(payload) {
   });
 }
 
+/**
+ * Xử lý nhanh đăng xuất AUTH_LOGOUT thuần CacheService: xóa phiên và xóa cờ hiện diện trực tuyến.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthLogoutFast_(payload) {
   const p = payload || {};
   const sessionToken = String(p.sessionToken || "").trim();
@@ -6189,10 +6813,22 @@ function handleAuthLogoutFast_(payload) {
   return { status: "SUCCESS", message: "Đã đăng xuất an toàn." };
 }
 
+/**
+ * Hàm điều hướng gọi xử lý đăng xuất phiên làm việc hiện tại.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleAuthLogout_(ss, payload) {
   return handleAuthLogoutFast_(payload);
 }
 
+/**
+ * Xử lý cổng STAFF_CREATE: kiểm tra phân cấp Quản trị hệ thống, chống trùng tên đăng nhập, băm mật khẩu PBKDF2 và thêm tài khoản vào NhanSu.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleStaffCreate_(ss, payload) {
   const p = payload || {};
   const authCheck = verifyStaffAdminSession_(ss, p.sessionToken);
@@ -6291,6 +6927,12 @@ function handleStaffCreate_(ss, payload) {
   };
 }
 
+/**
+ * Xử lý cổng STAFF_UPDATE_PROFILE: cập nhật hồ sơ/quyền, phê duyệt/từ chối khách Google, tạm khóa có thời hạn hoặc xóa nhân sự kèm chốt tối thiểu 2 Quản trị hệ thống.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleStaffUpdateProfile_(ss, payload) {
   const p = payload || {};
   const authCheck = verifyStaffAdminSession_(ss, p.sessionToken);
@@ -6697,6 +7339,12 @@ function handleStaffUpdateProfile_(ss, payload) {
   };
 }
 
+/**
+ * Xử lý cổng STAFF_RESET_AUTH: cấp lại mật khẩu PBKDF2, xóa toàn bộ thiết bị tin cậy và thu hồi mọi phiên hoạt động.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleStaffResetAuth_(ss, payload) {
   const p = payload || {};
   const authCheck = verifyStaffAdminSession_(ss, p.sessionToken);
@@ -6754,6 +7402,12 @@ function handleStaffResetAuth_(ss, payload) {
   };
 }
 
+/**
+ * Xử lý cổng STAFF_REVOKE_DEVICES: liệt kê hoặc thu hồi một/toàn bộ thiết bị tin cậy của nhân sự.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleStaffRevokeDevices_(ss, payload) {
   const p = payload || {};
   const authCheck = verifyStaffAdminSession_(ss, p.sessionToken);
@@ -6851,6 +7505,12 @@ function handleStaffRevokeDevices_(ss, payload) {
   };
 }
 
+/**
+ * Xử lý cổng STAFF_REVEAL_CHANNEL: giải che tạm thời địa chỉ nhận mã xác thực (TTL 20s) và bắt buộc ghi nhật ký kiểm toán vào NhatKy.
+ * @param {*} ss - Tham số đầu vào `ss`.
+ * @param {*} payload - Tham số đầu vào `payload`.
+ * @returns {Object}
+ */
 function handleStaffRevealChannel_(ss, payload) {
   const p = payload || {};
   const authCheck = verifyStaffAdminSession_(ss, p.sessionToken);

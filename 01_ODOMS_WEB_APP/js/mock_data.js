@@ -3,7 +3,10 @@
 // Lưu trữ tại: S:\HTTT\01_ODOMS_WEB_APP\js\mock_data.js
 // ============================================================================
 
-// 1. Danh sách Hồ sơ Nhân sự Mặc định (6 thành viên chuẩn, 0 thông tin đăng nhập chữ rõ)
+// 1. Danh sách Hồ sơ Nhân sự Mặc định (6 thành viên vận hành chuẩn USR-001–USR-006 + 1 Quản trị hệ thống USR-010, 0 thông tin đăng nhập chữ rõ)
+/**
+ * Danh sách hồ sơ nhân sự mặc định hiển thị (6 nhân sự vận hành USR-001–USR-006 và Quản trị hệ thống USR-010, không lưu thông tin xác thực chữ rõ).
+ */
 window.DEFAULT_OMS_STAFF_PROFILES = [
   {
     id: "USR-001",
@@ -13,7 +16,7 @@ window.DEFAULT_OMS_STAFF_PROFILES = [
     department: "Phòng Vận hành Đa kênh",
     shift: "Ca Hành chính (08:00 - 17:00)",
     status: "ACTIVE",
-    isRoot: true,
+    isRoot: false,
     verifyChannel: "",
     permissions: {
       dashboard: { view: true, act: true },
@@ -148,11 +151,38 @@ window.DEFAULT_OMS_STAFF_PROFILES = [
       settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: false, channels: false }
     },
     createdAt: "2026-10-16 08:00:00"
+  },
+  {
+    id: "USR-010",
+    fullName: "Admin",
+    avatar: "AD",
+    role: "Quản trị hệ thống",
+    department: "Phòng Vận hành Đa kênh",
+    shift: "Ca Hành chính (08:00 - 17:00)",
+    status: "ACTIVE",
+    isRoot: true,
+    verifyChannel: "",
+    permissions: {
+      dashboard: { view: true, act: true },
+      inventory: { view: true, act: true },
+      ingest: { view: true, act: true },
+      qr_api: { view: true, act: true },
+      shipping: { view: true, act: true },
+      revenue_analytics: { view: true, act: true },
+      reports: { view: true, act: true },
+      staff: { view: true, act: true },
+      logs: { view: true, act: true },
+      settings: { view: true, theme: true, sandbox: true, sync: true, cloudUrl: true, channels: true }
+    },
+    createdAt: "2026-10-01 07:30:00"
   }
 ];
 window.DEFAULT_OMS_USERS = window.DEFAULT_OMS_STAFF_PROFILES;
 
 // 2. Dữ liệu Tồn kho & Lô hàng trên Hệ thống ODOMS — Ngành Thời Trang (25 mã sản phẩm, 5 danh mục, 40 lô hàng)
+/**
+ * Danh mục tồn kho khởi tạo ngành Thời trang 2026 gồm 25 mã SKU chia đều 5 danh mục và các lô hàng nhập kho (bao gồm kịch bản SP-AO-POLO-01 gồm 10 cái / 2 lô).
+ */
 window.INITIAL_INVENTORY = [
   // ================= DANH MỤC 1: ÁO (5 SẢN PHẨM) =================
   {
@@ -860,6 +890,9 @@ window.INITIAL_INVENTORY = [
 })();
 
 // 3. Thông tin cấu hình 5 kênh bán hàng (Front-end Sales Channels)
+/**
+ * Cấu hình trạng thái kết nối và siêu dữ liệu mô phỏng cho 5 kênh bán hàng đa kênh (Shopee, TikTok Shop, Lazada, Facebook, POS).
+ */
 window.CHANNELS_CONFIG = {
   SHOPEE: {
     code: "SHOPEE",
@@ -914,6 +947,9 @@ window.CHANNELS_CONFIG = {
 };
 
 // 4. Dữ liệu bảng Excel đơn hàng Thời trang của từng kênh (30 đơn từ 01/2026 đến 22/11/2026, khớp 1:1 với 5 tệp .csv và Google Sheets)
+/**
+ * Bộ dữ liệu đơn hàng mẫu thô đặc thù cho từng sàn TMĐT (5 cấu trúc tên cột khác nhau) phục vụ kiểm thử gom đơn và xuất file Excel mẫu.
+ */
 window.SAMPLE_EXCEL_DATASETS = {
   // 4.1. Đơn hàng xuất từ Shopee (8 đơn — vị trí [0] là đơn tranh chấp #1 mã SP-AO-POLO-01)
   SHOPEE: [
@@ -1383,6 +1419,9 @@ window.SAMPLE_EXCEL_DATASETS = {
 };
 
 // 5. Bảng Excel Gom Chung Toàn Bộ 5 Kênh (30 đơn Thời trang từ 01/2026 đến 22/11/2026)
+/**
+ * Tập hợp hợp nhất toàn bộ đơn hàng mẫu từ 5 kênh bán (gồm 30 đơn gốc và 72 đơn mở rộng đến 30/06/2027) dùng để nạp trực tiếp vào OMSEngine.
+ */
 window.UNIFIED_SAMPLE_DATASET = [
   ...window.SAMPLE_EXCEL_DATASETS.SHOPEE,
   ...window.SAMPLE_EXCEL_DATASETS.TIKTOK,
@@ -1391,6 +1430,9 @@ window.UNIFIED_SAMPLE_DATASET = [
 ];
 
 // 6. Cấu hình Kho hàng & Nơi gửi hàng ODOMS (Nơi bán khi in vận đơn & điểm xuất phát trên bản đồ)
+/**
+ * Thông tin định danh kho trung tâm xuất phát (Kho Phường Bình Phú, TP.HCM) dùng cho phiếu vận đơn A6 và điểm đi trên Google Maps.
+ */
 window.ODOMS_WAREHOUSE_CONFIG = {
   warehouseId: "KHO-BP-01",
   warehouseName: "ODOMS Flagship Store — Kho Phường Bình Phú",
@@ -1403,6 +1445,9 @@ window.ODOMS_WAREHOUSE_CONFIG = {
 };
 
 // 7. Dữ liệu 10 Vận đơn Thời trang Đa kênh & Hành trình Giao nhận (01/2026 – 22/11/2026, khớp 1:1 với Google Sheets VanDon)
+/**
+ * Danh sách vận đơn mẫu đa đơn vị vận chuyển (SPX, J&T, GHN, GHTK, Viettel Post) kèm tiến độ và lịch sử hành trình giao nhận.
+ */
 window.SAMPLE_SHIPMENTS_DATA = [
   {
     trackingCode: "VD-SP-261122-8801",

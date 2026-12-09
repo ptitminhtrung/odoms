@@ -22,6 +22,9 @@ const THEMES_LIST = [
   }
 ];
 
+/**
+ * Đối tượng điều khiển tầng trình diễn (Presentation / Controller Layer — AppUI): quản lý trạng thái UI, phân quyền RBAC trên DOM, biểu đồ SVG, phiếu in A6, hành trình vận chuyển và liên kết tương tác với OMSEngine / UserAuthManager / CloudSyncAdapter / ExcelHandler.
+ */
 const AppUI = {
   currentMenuTab: "dashboard",
   currentChannelFilter: "ALL",
@@ -112,6 +115,10 @@ const AppUI = {
     minute: 0
   },
 
+  /**
+   * Khởi chạy toàn bộ ứng dụng Web ODOMS: nạp giao diện Sáng/Tối, gắn sự kiện DOM, khôi phục phiên đăng nhập hoặc hiển thị màn hình đăng nhập và khởi động đồng bộ Google Sheets.
+   * @returns {void}
+   */
   init() {
     this.initTheme();
     this.initShipping();
@@ -156,10 +163,19 @@ const AppUI = {
     }
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizeThemeKey` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} rawKey - Tham số đầu vào `rawKey`.
+   * @returns {*}
+   */
   normalizeThemeKey(rawKey) {
     return String(rawKey || "").trim().toLowerCase() === "dark" ? "dark" : "vivo";
   },
 
+  /**
+   * Thực hiện xử lý chức năng `initTheme` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   initTheme() {
     let savedTheme = "vivo";
     let shouldRewriteLegacy = false;
@@ -178,6 +194,10 @@ const AppUI = {
     this.applyTheme(savedTheme, false, shouldRewriteLegacy);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderThemeSwitchers` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   renderThemeSwitchers() {
     const bar = document.getElementById("settingsThemePickerBar");
     if (!bar) return;
@@ -220,6 +240,13 @@ const AppUI = {
     bar.innerHTML = buttonsHtml;
   },
 
+  /**
+   * Thực hiện xử lý chức năng `applyTheme` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} themeKey - Tham số đầu vào `themeKey`.
+   * @param {*} recordLog - Tham số đầu vào `recordLog`.
+   * @param {*} persistChoice - Tham số đầu vào `persistChoice`.
+   * @returns {void}
+   */
   applyTheme(themeKey, recordLog = true, persistChoice = recordLog) {
     const normalizedKey = this.normalizeThemeKey(themeKey);
     const themeObj = THEMES_LIST.find((t) => t.key === normalizedKey) || THEMES_LIST[0];
@@ -339,6 +366,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đăng ký tập trung các trình lắng nghe sự kiện DOM (form đăng nhập, phím tắt Escape, nạp tệp Excel, tìm kiếm và bộ lọc các phân hệ).
+   * @returns {void}
+   */
   bindEvents() {
     // 1. Sự kiện Form Đăng nhập ODOMS
     const loginForm = document.getElementById("omsLoginForm");
@@ -601,6 +632,11 @@ const AppUI = {
   otpCountdownTimerId: null,
   otpResendCooldownUntil: 0,
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getBtnSpinnerHtml` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} size - Tham số đầu vào `size`.
+   * @returns {*}
+   */
   getBtnSpinnerHtml(size = 18) {
     const s = Number(size) || 18;
     return (
@@ -612,6 +648,11 @@ const AppUI = {
     );
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setLoginStep` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} stepName - Tham số đầu vào `stepName`.
+   * @returns {void}
+   */
   setLoginStep(stepName = "CREDENTIALS") {
     const stepMap = {
       CREDENTIALS: "loginStepCredentials",
@@ -625,11 +666,19 @@ const AppUI = {
     });
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getOtpDigitBoxes` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {*}
+   */
   getOtpDigitBoxes() {
     if (typeof document === "undefined") return [];
     return Array.from(document.querySelectorAll("#otpDigitGrid .otp-digit-box"));
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getOtpDigitsValue` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {*}
+   */
   getOtpDigitsValue() {
     const boxes = this.getOtpDigitBoxes();
     if (boxes.length === 6) {
@@ -639,6 +688,10 @@ const AppUI = {
     return hiddenEl ? String(hiddenEl.value || "").replace(/\D/g, "").slice(0, 6) : "";
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncOtpHiddenInput` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   syncOtpHiddenInput() {
     const val = this.getOtpDigitsValue();
     const hiddenEl = typeof document !== "undefined" ? document.getElementById("otpCodeInput") : null;
@@ -646,6 +699,10 @@ const AppUI = {
     return val;
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `clearOtpDigitBoxes` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   clearOtpDigitBoxes() {
     const boxes = this.getOtpDigitBoxes();
     boxes.forEach((el) => {
@@ -655,6 +712,10 @@ const AppUI = {
     if (hiddenEl) hiddenEl.value = "";
   },
 
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `bindOtpDigitInputs` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   bindOtpDigitInputs() {
     const boxes = this.getOtpDigitBoxes();
     if (boxes.length !== 6) return;
@@ -750,6 +811,10 @@ const AppUI = {
     });
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showLoginScreen` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   showLoginScreen() {
     this.stopRealtimeHeartbeat();
     this.stopIdleTimeoutMonitor();
@@ -798,6 +863,10 @@ const AppUI = {
     this.syncGoogleLoginVisibility(true);
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isGoogleLoginOriginSupported` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {boolean}
+   */
   isGoogleLoginOriginSupported() {
     if (typeof window === "undefined" || !window.location) return false;
     const proto = String(window.location.protocol || "").toLowerCase();
@@ -805,6 +874,11 @@ const AppUI = {
     return proto === "https:" || host === "localhost" || host === "127.0.0.1";
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setGoogleLoadingState` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} isLoading - Tham số đầu vào `isLoading`.
+   * @returns {void}
+   */
   setGoogleLoadingState(isLoading) {
     this.isGoogleAuthInFlight = Boolean(isLoading);
     if (typeof document === "undefined") return;
@@ -828,6 +902,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Tải động thư viện External SDK Google Identity Services (https://accounts.google.com/gsi/client) trên môi trường HTTPS/localhost.
+   * @returns {Promise<boolean>}
+   */
   ensureGoogleIdentityLoaded() {
     if (!this.isGoogleLoginOriginSupported() || typeof document === "undefined") return;
     if (window.google && window.google.accounts && window.google.accounts.id) {
@@ -841,6 +919,7 @@ const AppUI = {
     if (existing) return;
     const scriptEl = document.createElement("script");
     scriptEl.id = "odomsGoogleGsiScript";
+    // [EXTERNAL API] Google Identity Services SDK (https://accounts.google.com/gsi/client) — Tải nút Đăng nhập với Google OAuth2
     scriptEl.src = "https://accounts.google.com/gsi/client";
     scriptEl.async = true;
     scriptEl.defer = true;
@@ -856,6 +935,11 @@ const AppUI = {
     (document.head || document.body || document.documentElement).appendChild(scriptEl);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderGoogleSignInButton` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} forceReRender - Tham số đầu vào `forceReRender`.
+   * @returns {void}
+   */
   renderGoogleSignInButton(forceReRender = false) {
     if (typeof document === "undefined") return;
     const section = document.getElementById("googleLoginSection");
@@ -893,6 +977,11 @@ const AppUI = {
     this.googleRenderedWidth = targetWidth;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncGoogleLoginVisibility` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} forceReRender - Tham số đầu vào `forceReRender`.
+   * @returns {void}
+   */
   syncGoogleLoginVisibility(forceReRender = false) {
     if (typeof document === "undefined") return;
     const section = document.getElementById("googleLoginSection");
@@ -911,6 +1000,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Nhận JWT Credential từ nút Đăng nhập với Google và gửi lên Backend (AUTH_GOOGLE_LOGIN) để xác thực và mở phiên.
+   * @param {*} response - Tham số đầu vào `response`.
+   * @returns {Promise<void>}
+   */
   async handleGoogleCredentialResponse(response) {
     if (this.isGoogleAuthInFlight) return;
     const errBanner = document.getElementById("loginErrorBanner");
@@ -951,6 +1045,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncSandboxLockForSession` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   syncSandboxLockForSession() {
     if (!window.cloudSync || typeof window.cloudSync.setSandboxMode !== "function") return;
     if (this.isSandboxLockedForCurrentUser()) {
@@ -966,6 +1064,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showDashboardScreen` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {void}
+   */
   showDashboardScreen(options = {}) {
     const opts = options && typeof options === "object" ? options : {};
     this.resetSessionUndoState();
@@ -1005,6 +1108,10 @@ const AppUI = {
     this.startIdleTimeoutMonitor();
   },
 
+  /**
+   * Thực thi đăng nhập nhanh 1 chạm bằng mã thiết bị tin cậy còn hạn 30 ngày.
+   * @returns {Promise<void>}
+   */
   async handleTrustedOneTapLogin() {
     const btn = document.getElementById("btnTrustedOneTapLogin");
     const errBanner = document.getElementById("loginErrorBanner");
@@ -1040,6 +1147,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleSwitchTrustedAccount` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} keepError - Tham số đầu vào `keepError`.
+   * @returns {void}
+   */
   handleSwitchTrustedAccount(keepError = false) {
     if (window.userAuth && typeof window.userAuth.clearTrustedDeviceRecord === "function") {
       window.userAuth.clearTrustedDeviceRecord();
@@ -1060,6 +1172,10 @@ const AppUI = {
     this.syncGoogleLoginVisibility(true);
   },
 
+  /**
+   * Xử lý biểu mẫu đăng nhập truyền thống: gọi UserAuthManager.authenticateRemote(), mở hộp thoại OTP 6 số nếu là thiết bị mới hoặc vào thẳng bảng điều khiển.
+   * @returns {Promise<void>}
+   */
   async handleLoginSubmit() {
     if (this.isGoogleAuthInFlight) return;
     this.resetSessionUndoState();
@@ -1110,6 +1226,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openOtpVerifyModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} challengeRes - Tham số đầu vào `challengeRes`.
+   * @returns {void}
+   */
   openOtpVerifyModal(challengeRes) {
     this.pendingAuthChallenge = challengeRes || null;
     this.isVerifyingOtp = false;
@@ -1138,6 +1259,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeOtpVerifyModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   closeOtpVerifyModal() {
     if (this.otpCountdownTimerId) {
       clearInterval(this.otpCountdownTimerId);
@@ -1148,11 +1273,21 @@ const AppUI = {
     this.clearOtpDigitBoxes();
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `cancelOtpToLogin` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   cancelOtpToLogin() {
     this.closeOtpVerifyModal();
     this.showLoginScreen();
   },
 
+  /**
+   * Điều khiển vòng đời tác vụ chạy nền `startOtpCountdown` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} expiresSec - Tham số đầu vào `expiresSec`.
+   * @param {*} resendCooldownSec - Tham số đầu vào `resendCooldownSec`.
+   * @returns {void}
+   */
   startOtpCountdown(expiresSec, resendCooldownSec) {
     if (this.otpCountdownTimerId) {
       clearInterval(this.otpCountdownTimerId);
@@ -1182,6 +1317,10 @@ const AppUI = {
     this.otpCountdownTimerId = setInterval(tick, 1000);
   },
 
+  /**
+   * Xử lý xác nhận mã OTP 6 chữ số và chuyển sang hộp thoại Tin cậy thiết bị nếu hợp lệ.
+   * @returns {Promise<void>}
+   */
   async handleVerifyOtpSubmit() {
     if (this.isVerifyingOtp) return;
     if (!this.pendingAuthChallenge || !this.pendingAuthChallenge.challengeId) return;
@@ -1226,6 +1365,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleResendOtp` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {Promise<*>}
+   */
   async handleResendOtp() {
     if (!this.pendingAuthChallenge || !this.pendingAuthChallenge.challengeId) return;
     const errEl = document.getElementById("otpErrorBanner");
@@ -1263,6 +1406,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `resetTrustChoiceButtons` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   resetTrustChoiceButtons() {
     this.isConfirmingTrust = false;
     document.querySelectorAll("#loginStepTrust .trust-choice-btn").forEach((btn) => {
@@ -1274,6 +1421,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openTrustDeviceModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} pendingTrustToken - Tham số đầu vào `pendingTrustToken`.
+   * @returns {void}
+   */
   openTrustDeviceModal(pendingTrustToken) {
     this.pendingTrustToken = String(pendingTrustToken || "").trim();
     this.resetTrustChoiceButtons();
@@ -1282,11 +1434,19 @@ const AppUI = {
     this.setLoginStep("TRUST");
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeTrustDeviceModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   closeTrustDeviceModal() {
     this.pendingTrustToken = "";
     this.resetTrustChoiceButtons();
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `cancelTrustToLogin` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   cancelTrustToLogin() {
     const tok = this.pendingTrustToken;
     this.closeTrustDeviceModal();
@@ -1296,6 +1456,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Gửi lựa chọn tin cậy thiết bị (DECLINE / TRUST_ONLY / TRUST_AND_REMEMBER) lên máy chủ và hoàn tất phiên đăng nhập.
+   * @param {*} decision - Tham số đầu vào `decision`.
+   * @returns {Promise<void>}
+   */
   async handleConfirmTrustDecision(decision) {
     if (this.isConfirmingTrust) return;
     const errEl = document.getElementById("trustErrorBanner");
@@ -1350,6 +1515,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleLogout` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   handleLogout() {
     this.stopRealtimeHeartbeat();
     this.stopIdleTimeoutMonitor();
@@ -1375,6 +1544,11 @@ const AppUI = {
     this.showLoginScreen();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleForcedSessionKickout` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} reasonMessage - Tham số đầu vào `reasonMessage`.
+   * @returns {void}
+   */
   handleForcedSessionKickout(reasonMessage) {
     if (this._isHandlingKickout) return;
     this._isHandlingKickout = true;
@@ -1425,6 +1599,10 @@ const AppUI = {
   // ============================================================================
   // ĐỒNG BỘ NỀN 2 TẦNG (HEARTBEAT), HUY HIỆU NHÂN SỰ & TỰ ĐĂNG XUẤT KHI RẢNH (v47)
   // ============================================================================
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isHeartbeatEnvironmentSupported` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {boolean}
+   */
   isHeartbeatEnvironmentSupported() {
     if (!window.cloudSync || !window.cloudSync.endpointUrl) return false;
     if (typeof window !== "undefined" && window.location) {
@@ -1434,6 +1612,10 @@ const AppUI = {
     return typeof fetch === "function";
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getRealtimeHeartbeatIntervalMs` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {*}
+   */
   getRealtimeHeartbeatIntervalMs() {
     const u = window.userAuth && window.userAuth.currentUser;
     if (!u) return 12000;
@@ -1443,6 +1625,10 @@ const AppUI = {
     return isStaffAdmin || isPendingGoogleGuest ? 5000 : 12000;
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `hasOpenInputModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {boolean}
+   */
   hasOpenInputModal() {
     if (typeof document === "undefined") return false;
     const modalIds = [
@@ -1466,6 +1652,10 @@ const AppUI = {
     return false;
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getLocalPendingGoogleGuestsCount` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {*}
+   */
   getLocalPendingGoogleGuestsCount() {
     if (!this.canActModule("staff") || !window.userAuth || !Array.isArray(window.userAuth.users)) {
       return 0;
@@ -1477,6 +1667,11 @@ const AppUI = {
     }).length;
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateStaffPendingBadge` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} countOpt - Tham số đầu vào `countOpt`.
+   * @returns {void}
+   */
   updateStaffPendingBadge(countOpt) {
     if (typeof document === "undefined") return;
     const badgeEl = document.getElementById("navStaffPendingBadge");
@@ -1489,6 +1684,11 @@ const AppUI = {
     badgeEl.classList.toggle("hidden", !canManageStaff || count <= 0);
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showCornerNoticeToast` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} message - Tham số đầu vào `message`.
+   * @returns {void}
+   */
   showCornerNoticeToast(message) {
     if (typeof document === "undefined") return;
     const toastEl = document.getElementById("odomsCornerNoticeToast");
@@ -1509,6 +1709,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Ẩn thông báo hoặc thành phần giao diện `hideCornerNoticeToast` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   hideCornerNoticeToast() {
     if (this._cornerNoticeHideTimerId && typeof clearTimeout === "function") {
       clearTimeout(this._cornerNoticeHideTimerId);
@@ -1519,6 +1723,10 @@ const AppUI = {
     if (toastEl) toastEl.classList.add("hidden");
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openStaffFromCornerNotice` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   openStaffFromCornerNotice() {
     this.hideCornerNoticeToast();
     if (this.canViewModule("staff")) {
@@ -1528,6 +1736,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `bindHeartbeatVisibilityListener` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   bindHeartbeatVisibilityListener() {
     if (this._heartbeatVisibilityBound) return;
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
@@ -1557,6 +1769,10 @@ const AppUI = {
     });
   },
 
+  /**
+   * Khởi chạy vòng lặp nhịp tim định kỳ đồng bộ trạng thái phiên, thông báo khách chờ duyệt và danh sách nhân sự trực tuyến.
+   * @returns {void}
+   */
   startRealtimeHeartbeat() {
     this.stopRealtimeHeartbeat();
     const curUser = window.userAuth && window.userAuth.currentUser;
@@ -1576,6 +1792,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateLiveOnlinePresence` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @param {*} onlineIdsList - Tham số đầu vào `onlineIdsList`.
+   * @returns {void}
+   */
   updateLiveOnlinePresence(onlineIdsList) {
     const nextSet = new Set();
     if (Array.isArray(onlineIdsList)) {
@@ -1609,6 +1830,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderStaffOnlineSummaryBadge` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   renderStaffOnlineSummaryBadge() {
     if (typeof document === "undefined") return;
     const badgeEl = document.getElementById("staffOnlineSummaryBadge");
@@ -1638,6 +1863,10 @@ const AppUI = {
         : "Chưa có tài khoản nhân sự nào đang truy cập";
   },
 
+  /**
+   * Điều khiển vòng đời tác vụ chạy nền `stopRealtimeHeartbeat` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   stopRealtimeHeartbeat() {
     if (this._heartbeatTimerId && typeof clearInterval === "function") {
       clearInterval(this._heartbeatTimerId);
@@ -1646,6 +1875,11 @@ const AppUI = {
     this._heartbeatIntervalMs = 0;
   },
 
+  /**
+   * Thực thi một nhịp gọi CloudSyncAdapter.sendHeartbeat(), tự động tải lại dữ liệu khi dataVersion máy chủ tăng hoặc đăng xuất khi phiên bị thu hồi.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Promise<void>}
+   */
   async runRealtimeHeartbeatTick(options = {}) {
     const opts = options && typeof options === "object" ? options : {};
     if (this._heartbeatInFlight) return { status: "IN_FLIGHT" };
@@ -1745,6 +1979,10 @@ const AppUI = {
   // ============================================================================
   // BỘ ĐẾM KHÔNG THAO TÁC & HỘP THOẠI CẢNH BÁO ĐẾM NGƯỢC (#idleTimeoutWarningModal)
   // ============================================================================
+  /**
+   * Truy xuất và tính toán dữ liệu `getCurrentUserIdleTimeoutSec` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {*}
+   */
   getCurrentUserIdleTimeoutSec() {
     const u = window.userAuth && window.userAuth.currentUser;
     const raw = u && u.permissions && u.permissions.auth ? u.permissions.auth.idleTimeoutSec : 300;
@@ -1753,6 +1991,11 @@ const AppUI = {
       : Math.min(300, Math.max(5, Math.round(Number(raw) || 300)));
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `computeIdleTimeoutSchedule` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} rawSec - Tham số đầu vào `rawSec`.
+   * @returns {*}
+   */
   computeIdleTimeoutSchedule(rawSec) {
     const configSec =
       typeof window.clampIdleTimeoutSec === "function"
@@ -1767,6 +2010,10 @@ const AppUI = {
     return { configSec, idleWaitSec: configSec, warningSec: 5 };
   },
 
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `bindIdleActivityListeners` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   bindIdleActivityListeners() {
     if (this._idleActivityListenersBound) return;
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
@@ -1797,6 +2044,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `unbindIdleActivityListeners` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   unbindIdleActivityListeners() {
     if (!this._idleActivityListenersBound) return;
     if (this._idleBoundActivityHandler && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
@@ -1817,6 +2068,10 @@ const AppUI = {
     this._idleBoundVisibilityHandler = null;
   },
 
+  /**
+   * Kích hoạt bộ giám sát không thao tác (Idle Timeout) theo cấu hình 5–300 giây của từng tài khoản.
+   * @returns {void}
+   */
   startIdleTimeoutMonitor() {
     this.stopIdleTimeoutMonitor();
     if (!window.userAuth || !window.userAuth.currentUser) return;
@@ -1826,6 +2081,10 @@ const AppUI = {
     this.resetIdleActivityTimer();
   },
 
+  /**
+   * Điều khiển vòng đời tác vụ chạy nền `stopIdleTimeoutMonitor` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   stopIdleTimeoutMonitor() {
     if (this._idleWaitTimerId && typeof clearTimeout === "function") {
       clearTimeout(this._idleWaitTimerId);
@@ -1840,6 +2099,10 @@ const AppUI = {
     this.unbindIdleActivityListeners();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `refreshIdleTimeoutConfig` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   refreshIdleTimeoutConfig() {
     if (!window.userAuth || !window.userAuth.currentUser) {
       this.stopIdleTimeoutMonitor();
@@ -1853,6 +2116,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `_scheduleIdleWaitTimeout` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} delayMs - Tham số đầu vào `delayMs`.
+   * @returns {void}
+   */
   _scheduleIdleWaitTimeout(delayMs) {
     if (this._idleWaitTimerId && typeof clearTimeout === "function") {
       clearTimeout(this._idleWaitTimerId);
@@ -1880,6 +2148,10 @@ const AppUI = {
     }, Math.max(250, Math.round(Number(delayMs) || 1000)));
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `resetIdleActivityTimer` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   resetIdleActivityTimer() {
     if (!window.userAuth || !window.userAuth.currentUser) return;
     if (this._idleWarningOpen) return;
@@ -1889,6 +2161,10 @@ const AppUI = {
     this._scheduleIdleWaitTimeout(Math.max(1000, sched.idleWaitSec * 1000));
   },
 
+  /**
+   * Thực hiện xử lý chức năng `checkIdleElapsedOnResume` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   checkIdleElapsedOnResume() {
     if (!window.userAuth || !window.userAuth.currentUser) return;
     if (!this._idleLastActivityAtMs) return;
@@ -1925,6 +2201,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openIdleTimeoutWarningModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} countdownSec - Tham số đầu vào `countdownSec`.
+   * @returns {void}
+   */
   openIdleTimeoutWarningModal(countdownSec) {
     if (!window.userAuth || !window.userAuth.currentUser) return;
     const secs = Math.max(1, Math.round(Number(countdownSec) || 5));
@@ -1962,6 +2243,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeIdleTimeoutWarningModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   closeIdleTimeoutWarningModal() {
     this._idleWarningOpen = false;
     this._idleWarningEndsAtMs = 0;
@@ -1975,17 +2260,29 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleIdleContinueWork` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   handleIdleContinueWork() {
     this.closeIdleTimeoutWarningModal();
     this._idleLastActivityThrottleMs = Date.now();
     this.resetIdleActivityTimer();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleIdleLogoutNow` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   handleIdleLogoutNow() {
     this.closeIdleTimeoutWarningModal();
     this.handleLogout();
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `executeIdleAutoLogout` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   executeIdleAutoLogout() {
     this.stopIdleTimeoutMonitor();
     this.stopRealtimeHeartbeat();
@@ -2009,6 +2306,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectIdleTimeoutPreset` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} prefix - Tham số đầu vào `prefix`.
+   * @param {*} secVal - Tham số đầu vào `secVal`.
+   * @returns {void}
+   */
   selectIdleTimeoutPreset(prefix, secVal) {
     const clamped =
       typeof window.clampIdleTimeoutSec === "function"
@@ -2022,6 +2325,12 @@ const AppUI = {
     this.syncIdleTimeoutPresetActive(prefix, clamped);
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncIdleTimeoutPresetActive` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} prefix - Tham số đầu vào `prefix`.
+   * @param {*} rawVal - Tham số đầu vào `rawVal`.
+   * @returns {void}
+   */
   syncIdleTimeoutPresetActive(prefix, rawVal) {
     if (typeof document === "undefined") return;
     const num = Math.round(Number(rawVal));
@@ -2031,6 +2340,10 @@ const AppUI = {
     });
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateSidebarUserProfile` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   updateSidebarUserProfile() {
     const user = window.userAuth.currentUser || window.userAuth.users[0];
     if (!user) return;
@@ -2052,6 +2365,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `stripLogEmojis` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} text - Tham số đầu vào `text`.
+   * @returns {*}
+   */
   stripLogEmojis(text) {
     return String(text || "")
       .replace(/[\uFE0E\uFE0F\u200D]/g, "")
@@ -2061,6 +2379,12 @@ const AppUI = {
       .trim();
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatLogDisplayTimestamp` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} rawTime - Tham số đầu vào `rawTime`.
+   * @param {*} fallbackMs - Tham số đầu vào `fallbackMs`.
+   * @returns {*}
+   */
   formatLogDisplayTimestamp(rawTime, fallbackMs = null) {
     const raw = String(rawTime || "").trim();
     const pad = (n) => String(n).padStart(2, "0");
@@ -2110,6 +2434,11 @@ const AppUI = {
     return raw.replace(/(\d{2}:\d{2}:\d{2})\.\d+/g, "$1");
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizeStaffRoleDisplay` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} role - Tham số đầu vào `role`.
+   * @returns {*}
+   */
   normalizeStaffRoleDisplay(role) {
     const r = this.stripLogEmojis(role);
     if (!r) return "Nhân viên vận hành";
@@ -2121,6 +2450,11 @@ const AppUI = {
       .replace(/\bOMS\b/g, "ODOMS");
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizeStaffDeptDisplay` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} dept - Tham số đầu vào `dept`.
+   * @returns {*}
+   */
   normalizeStaffDeptDisplay(dept) {
     const d = this.stripLogEmojis(dept);
     if (!d) return "Phòng Vận hành Đa kênh";
@@ -2129,6 +2463,11 @@ const AppUI = {
       .replace(/\bOMS\b/g, "ODOMS");
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizeLegacyLogText` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} text - Tham số đầu vào `text`.
+   * @returns {*}
+   */
   normalizeLegacyLogText(text) {
     return this.stripLogEmojis(text)
       .replace(/Chuyên viên\s+RMA/gi, "Chuyên viên Đổi trả")
@@ -2155,6 +2494,11 @@ const AppUI = {
   // ============================================================================
   // ĐIỀU HƯỚNG SIDEBAR, MOBILE DRAWER & MA TRẬN PHÂN QUYỀN CHI TIẾT (V43)
   // ============================================================================
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleMobileSidebar` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} forceState - Tham số đầu vào `forceState`.
+   * @returns {void}
+   */
   toggleMobileSidebar(forceState) {
     const sidebar = document.getElementById("wmsSidebar");
     const overlay = document.getElementById("sidebarOverlay");
@@ -2169,6 +2513,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizePermModKey` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {*}
+   */
   normalizePermModKey(tabKey) {
     const t = String(tabKey || "").trim();
     if (t === "fifo") return "shipping";
@@ -2176,6 +2525,11 @@ const AppUI = {
     return t;
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isUserSystemAdmin` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} u - Tham số đầu vào `u`.
+   * @returns {boolean}
+   */
   isUserSystemAdmin(u) {
     if (!u) return false;
     if (u.isHiddenBackup) return true;
@@ -2184,15 +2538,27 @@ const AppUI = {
       : String(u.role || "").trim().toLowerCase() === "quản trị hệ thống";
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isCurrentUserSystemAdmin` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {boolean}
+   */
   isCurrentUserSystemAdmin() {
     const user = window.userAuth && window.userAuth.currentUser;
     return this.isUserSystemAdmin(user);
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isCurrentUserAdmin` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {boolean}
+   */
   isCurrentUserAdmin() {
     return this.isCurrentUserSystemAdmin();
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `countActiveVisibleSystemAdmins` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {*}
+   */
   countActiveVisibleSystemAdmins() {
     const list = window.userAuth && Array.isArray(window.userAuth.users) ? window.userAuth.users : [];
     return list.filter(
@@ -2201,12 +2567,20 @@ const AppUI = {
   },
 
   // Phân quyền riêng cho chức năng xem Khung chi tiết Nhật ký hệ thống (quản trị viên hệ thống có quyền Thao tác Nhật ký)
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isSystemLogAdmin` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {boolean}
+   */
   isSystemLogAdmin() {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return false;
     return Boolean(user.isHiddenBackup || this.canActModule("logs"));
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getActivePermissions` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {*}
+   */
   getActivePermissions() {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) {
@@ -2221,6 +2595,11 @@ const AppUI = {
     return user.permissions || null;
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `canViewModule` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {boolean}
+   */
   canViewModule(tabKey) {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
@@ -2233,6 +2612,11 @@ const AppUI = {
     return Boolean(perms[modKey] && perms[modKey].view);
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `canActModule` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {boolean}
+   */
   canActModule(tabKey) {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
@@ -2243,6 +2627,11 @@ const AppUI = {
     return Boolean(perms[modKey] && perms[modKey].view && perms[modKey].act);
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `canAccessSettingsSub` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} subKey - Tham số đầu vào `subKey`.
+   * @returns {boolean}
+   */
   canAccessSettingsSub(subKey) {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
@@ -2251,6 +2640,10 @@ const AppUI = {
     return Boolean(perms.settings[subKey]);
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isSandboxLockedForCurrentUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {boolean}
+   */
   isSandboxLockedForCurrentUser() {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user || user.isHiddenBackup) return false;
@@ -2260,6 +2653,12 @@ const AppUI = {
     return Boolean(gm && gm.isGoogleGuest && String(user.role || "").trim() === "Khách tham quan");
   },
 
+  /**
+   * Chốt chặn kiểm tra quyền Thao tác (act) trước khi thực thi hành động nghiệp vụ; ghi nhật ký cảnh báo nếu bị từ chối.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @param {*} actionLabel - Tham số đầu vào `actionLabel`.
+   * @returns {boolean}
+   */
   guardModuleAction(tabKey, actionLabel = "thực hiện thao tác này") {
     const user = window.userAuth && window.userAuth.currentUser;
     if (!user) return true;
@@ -2277,6 +2676,10 @@ const AppUI = {
     return false;
   },
 
+  /**
+   * Áp dụng phân quyền hiển thị RBAC lên thanh điều hướng, trang Cài đặt và khóa phân hệ theo ma trận Xem | Thao tác.
+   * @returns {void}
+   */
   applyRoleBasedAccessControl() {
     if (!this.isSystemLogAdmin() && this.unifiedLogsState) {
       this.unifiedLogsState.activeDetailUid = null;
@@ -2362,6 +2765,11 @@ const AppUI = {
     this.applyReadOnlyModeForActiveTab(this.currentMenuTab);
   },
 
+  /**
+   * Bật chế độ Chỉ Xem (khóa nút biến đổi dữ liệu, giữ bộ lọc và tra cứu) khi tài khoản có quyền xem nhưng không có quyền thao tác phân hệ.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {void}
+   */
   applyReadOnlyModeForActiveTab(tabKey) {
     if (typeof document === "undefined") return;
     const modKey = this.normalizePermModKey(tabKey);
@@ -2457,6 +2865,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Chuyển đổi màn hình chức năng đang hiển thị trên không gian làm việc, kiểm tra quyền xem và kết xuất lại dữ liệu phân hệ tương ứng.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {void}
+   */
   switchSidebarTab(tabKey) {
     if (!this.canViewModule(tabKey)) {
       if (window.omsEngine) {
@@ -2591,6 +3004,12 @@ const AppUI = {
   // ============================================================================
   // XỬ LÝ NGHIỆP VỤ ĐƠN HÀNG, EXCEL & MÔ PHỎNG FIFO
   // ============================================================================
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showExcelUploadFeedback` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} message - Tham số đầu vào `message`.
+   * @param {*} tone - Tham số đầu vào `tone`.
+   * @returns {void}
+   */
   showExcelUploadFeedback(message, tone = "is-success") {
     const fbEl = document.getElementById("excelUploadFeedback");
     if (!fbEl) return;
@@ -2599,6 +3018,11 @@ const AppUI = {
     fbEl.innerText = String(message || "");
   },
 
+  /**
+   * Tiếp nhận tệp Excel/CSV người dùng chọn, gọi ExcelHandler.parseWorkbook() và nạp kết quả đơn hàng vào OMSEngine.
+   * @param {*} fileList - Tham số đầu vào `fileList`.
+   * @returns {void}
+   */
   handleFilesSelected(fileList) {
     if (!this.guardModuleAction("ingest", "nhập đơn hàng từ tệp Excel")) return;
     Array.from(fileList).forEach((file) => {
@@ -2628,6 +3052,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Đọc/ghi trạng thái giao diện `loadSampleChannelData` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} channelKey - Tham số đầu vào `channelKey`.
+   * @returns {void}
+   */
   loadSampleChannelData(channelKey) {
     let rows = [];
     if (channelKey === "ALL_UNIFIED") {
@@ -2662,6 +3091,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleCustomIngestDrawer` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleCustomIngestDrawer(forceOpen) {
     const hasSession = Boolean(window.userAuth && window.userAuth.currentUser);
     const isReadOnlyIngest = hasSession && !this.canActModule("ingest");
@@ -2687,6 +3121,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncSimChannelOptions` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   syncSimChannelOptions() {
     const simChannelEl = document.getElementById("simChannel");
     const drawerEl = document.getElementById("customIngestDrawer");
@@ -2745,6 +3183,10 @@ const AppUI = {
     return connectedItems;
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateIngestConnectedChannelsHint` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   updateIngestConnectedChannelsHint() {
     const hintEl = document.getElementById("ingestConnectedChannelsHint");
     const dotEl = document.getElementById("ingestGatewayDot");
@@ -2773,6 +3215,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `instantSimulateOrderFromChannels` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   instantSimulateOrderFromChannels() {
     if (!this.guardModuleAction("ingest", "mô phỏng tiếp nhận đơn hàng")) return;
     const keys = ["SHOPEE", "TIKTOK", "LAZADA", "FACEBOOK", "POS"];
@@ -2793,6 +3239,10 @@ const AppUI = {
     this.simulateWebhookOrder();
   },
 
+  /**
+   * Điền nhanh dữ liệu mẫu cho biểu mẫu `fillRandomWebhookOrder` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   fillRandomWebhookOrder() {
     const allChannels = ["SHOPEE", "TIKTOK", "LAZADA", "FACEBOOK", "POS"];
     const connectedChannels =
@@ -2871,6 +3321,10 @@ const AppUI = {
     if (addrEl) addrEl.value = randAddress;
   },
 
+  /**
+   * Tạo và nạp đơn hàng mới mô phỏng từ cổng tiếp nhận 5 kênh bán (Shopee, TikTok, Lazada, Facebook, POS) vào OMSEngine.
+   * @returns {void}
+   */
   simulateWebhookOrder() {
     if (!this.guardModuleAction("ingest", "mô phỏng tiếp nhận đơn hàng mới")) return;
     const chEl = document.getElementById("simChannel");
@@ -2961,6 +3415,11 @@ const AppUI = {
     return { orderId, channel, channelName: chName, sku, quantity: qty };
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setChannelFilter` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} ch - Tham số đầu vào `ch`.
+   * @returns {void}
+   */
   setChannelFilter(ch) {
     this.currentChannelFilter = ch || "ALL";
     this.currentOrdersPage = 1;
@@ -2977,6 +3436,10 @@ const AppUI = {
     this.renderOrdersTable();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `triggerChannelSyncAnimation` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   triggerChannelSyncAnimation() {
     document.querySelectorAll(".channel-card").forEach((card) => {
       card.classList.remove("sync-flash");
@@ -2985,6 +3448,12 @@ const AppUI = {
     });
   },
 
+  /**
+   * Xử lý thao tác nhập kho bổ sung cho một mã SKU, chụp bản hoàn tác 1 bước và kích hoạt đồng bộ Google Sheets.
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @param {*} qty - Tham số đầu vào `qty`.
+   * @returns {void}
+   */
   handleRestock(sku, qty) {
     if (!this.guardModuleAction("inventory", "nhập kho bổ sung")) return;
     const numQty = parseInt(qty, 10);
@@ -3023,6 +3492,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onFirstKpiCardClick` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {void}
+   */
   onFirstKpiCardClick() {
     if (this.currentMenuTab === "inventory") {
       this.switchSidebarTab("dashboard");
@@ -3031,6 +3504,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncInventoryFilterControlsUI` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   syncInventoryFilterControlsUI() {
     const activeStatus = this.invStatusFilter || "ALL";
     const segBar = document.getElementById("invStatusSegmented");
@@ -3051,6 +3528,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setInventoryStatusFilter` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} statusVal - Tham số đầu vào `statusVal`.
+   * @returns {void}
+   */
   setInventoryStatusFilter(statusVal) {
     const valid = ["ALL", "ENOUGH", "LOW", "OUT", "AVAILABLE", "RESERVED", "ALERT"];
     const normalized = String(statusVal || "ALL").trim().toUpperCase();
@@ -3065,6 +3547,10 @@ const AppUI = {
     this.renderInventoryTable();
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onInventoryFilterChange` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   onInventoryFilterChange() {
     const catEl = document.getElementById("invCategoryFilter");
     const statusEl = document.getElementById("invStatusFilter");
@@ -3079,6 +3565,11 @@ const AppUI = {
     this.renderInventoryTable();
   },
 
+  /**
+   * Lọc danh sách dữ liệu hiển thị `filterInventoryByCard` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} cardType - Tham số đầu vào `cardType`.
+   * @returns {void}
+   */
   filterInventoryByCard(cardType) {
     const catEl = document.getElementById("invCategoryFilter");
     const statusEl = document.getElementById("invStatusFilter");
@@ -3098,6 +3589,11 @@ const AppUI = {
     this.renderInventoryTable();
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeInventoryPage` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeInventoryPage(delta) {
     const next = (Number(this.currentInvPage) || 1) + Number(delta || 0);
     this.currentInvPage = Math.max(1, next);
@@ -3108,6 +3604,10 @@ const AppUI = {
   // ============================================================================
   // NGĂN XỔ THÊM SẢN PHẨM MỚI (TỰ ĐỀ XUẤT / TỰ CHỈNH / TỰ NHẬP TAY, v29)
   // ============================================================================
+  /**
+   * Truy xuất và tính toán dữ liệu `getInventoryUniqueCategories` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {*}
+   */
   getInventoryUniqueCategories() {
     const list =
       window.omsEngine && Array.isArray(window.omsEngine.inventory)
@@ -3125,6 +3625,10 @@ const AppUI = {
     return cats;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncInventoryCategoryControls` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   syncInventoryCategoryControls() {
     const cats = this.getInventoryUniqueCategories();
 
@@ -3161,6 +3665,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizeSearchTextVi` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} str - Tham số đầu vào `str`.
+   * @returns {*}
+   */
   normalizeSearchTextVi(str) {
     return String(str || "")
       .normalize("NFD")
@@ -3171,6 +3680,10 @@ const AppUI = {
       .trim();
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getSimProductCatalog` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {*}
+   */
   getSimProductCatalog() {
     const rawInv =
       window.omsEngine && Array.isArray(window.omsEngine.inventory) && window.omsEngine.inventory.length > 0
@@ -3182,6 +3695,11 @@ const AppUI = {
     return rawInv;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncSimProductPickerTrigger` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} skuOverride - Tham số đầu vào `skuOverride`.
+   * @returns {void}
+   */
   syncSimProductPickerTrigger(skuOverride) {
     const simSkuEl = document.getElementById("simSku");
     const mainEl = document.getElementById("simProductPickerTriggerMain");
@@ -3217,6 +3735,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleSimProductPicker` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleSimProductPicker(forceOpen) {
     const trigEl = document.getElementById("btnSimProductPickerTrigger");
     const dropEl = document.getElementById("simProductPickerDropdown");
@@ -3237,15 +3760,29 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeSimProductPicker` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   closeSimProductPicker() {
     this.toggleSimProductPicker(false);
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setSimProductPickerCategory` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} catKey - Tham số đầu vào `catKey`.
+   * @returns {void}
+   */
   setSimProductPickerCategory(catKey) {
     this.simProductPickerCategory = String(catKey || "ALL").trim() || "ALL";
     this.renderSimProductPickerList();
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectSimProduct` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @returns {void}
+   */
   selectSimProduct(sku) {
     const cleanSku = String(sku || "").trim();
     if (!cleanSku) return;
@@ -3255,6 +3792,10 @@ const AppUI = {
     this.closeSimProductPicker();
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderSimProductPickerList` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   renderSimProductPickerList() {
     const catsEl = document.getElementById("simProductPickerCats");
     const listEl = document.getElementById("simProductPickerList");
@@ -3365,6 +3906,10 @@ const AppUI = {
     listEl.innerHTML = rowsHtml + footerNote;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncSimSkuOptions` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   syncSimSkuOptions() {
     const simSkuEl = document.getElementById("simSku");
     const list = this.getSimProductCatalog();
@@ -3385,6 +3930,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getSkuPrefixForCategory` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} categoryName - Tham số đầu vào `categoryName`.
+   * @returns {*}
+   */
   getSkuPrefixForCategory(categoryName) {
     const norm = String(categoryName || "").trim().toLowerCase();
     if (norm === "áo" || norm.startsWith("áo ")) return "SP-AO";
@@ -3395,6 +3945,11 @@ const AppUI = {
     return "SP-MOI";
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getNextSuggestedSkuAndBatch` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} categoryName - Tham số đầu vào `categoryName`.
+   * @returns {*}
+   */
   getNextSuggestedSkuAndBatch(categoryName) {
     const list =
       window.omsEngine && Array.isArray(window.omsEngine.inventory)
@@ -3427,6 +3982,11 @@ const AppUI = {
     return { suggestedSku, suggestedBatch };
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getSuggestedMetaForCategory` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} categoryName - Tham số đầu vào `categoryName`.
+   * @returns {*}
+   */
   getSuggestedMetaForCategory(categoryName) {
     const list =
       window.omsEngine && Array.isArray(window.omsEngine.inventory)
@@ -3475,6 +4035,12 @@ const AppUI = {
     return { unit, price, qty: 20, expiryIso, namePlaceholder };
   },
 
+  /**
+   * Thực hiện xử lý chức năng `markNewProductFieldManual` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} inputEl - Tham số đầu vào `inputEl`.
+   * @param {*} toUpper - Tham số đầu vào `toUpper`.
+   * @returns {void}
+   */
   markNewProductFieldManual(inputEl, toUpper = false) {
     if (!inputEl) return;
     if (inputEl.dataset) inputEl.dataset.manual = "1";
@@ -3483,6 +4049,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showNewProductFeedback` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} message - Tham số đầu vào `message`.
+   * @param {*} tone - Tham số đầu vào `tone`.
+   * @returns {void}
+   */
   showNewProductFeedback(message, tone = "is-success") {
     const fb = document.getElementById("invNewProdFeedback");
     if (!fb) return;
@@ -3497,6 +4069,11 @@ const AppUI = {
     fb.innerText = String(message);
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleNewProductDrawer` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleNewProductDrawer(forceOpen) {
     this.invNewProductDrawerOpen = typeof forceOpen === "boolean" ? forceOpen : !this.invNewProductDrawerOpen;
     const drawer = document.getElementById("invNewProductDrawer");
@@ -3512,6 +4089,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `applyNewProductCategorySuggestion` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} categoryName - Tham số đầu vào `categoryName`.
+   * @param {*} updateCategoryInput - Tham số đầu vào `updateCategoryInput`.
+   * @returns {void}
+   */
   applyNewProductCategorySuggestion(categoryName, updateCategoryInput = true) {
     const cleanCat = String(categoryName || "").trim();
     if (!cleanCat) return;
@@ -3553,6 +4136,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onNewProductCategoryInput` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} inputEl - Tham số đầu vào `inputEl`.
+   * @returns {void}
+   */
   onNewProductCategoryInput(inputEl) {
     if (!inputEl) return;
     const raw = String(inputEl.value || "").trim();
@@ -3581,6 +4169,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Điền nhanh dữ liệu mẫu cho biểu mẫu `fillRandomNewProductForm` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   fillRandomNewProductForm() {
     const existingCats = this.getInventoryUniqueCategories();
     const fallbackCats = ["Áo", "Quần", "Váy & Đầm", "Giày & Dép", "Phụ kiện thời trang"];
@@ -3688,6 +4280,10 @@ const AppUI = {
     });
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `clearNewProductFormManual` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   clearNewProductFormManual() {
     this.invNewProdActiveSuggestCat = "";
     this.syncInventoryCategoryControls();
@@ -3715,6 +4311,10 @@ const AppUI = {
     if (catEl && typeof catEl.focus === "function") catEl.focus();
   },
 
+  /**
+   * Xử lý biểu mẫu thêm sản phẩm thời trang mới kèm lô hàng khởi tạo và kiểm tra trùng mã SKU.
+   * @returns {void}
+   */
   submitNewInventoryProduct() {
     if (!this.guardModuleAction("inventory", "thêm sản phẩm và lô hàng mới vào kho")) return;
     if (!window.omsEngine || typeof window.omsEngine.addNewInventoryProduct !== "function") return;
@@ -3805,6 +4405,11 @@ const AppUI = {
     );
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatBatchExpiryDate` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} dateStr - Tham số đầu vào `dateStr`.
+   * @returns {*}
+   */
   formatBatchExpiryDate(dateStr) {
     if (!dateStr) return "-";
     const clean = String(dateStr)
@@ -3822,6 +4427,12 @@ const AppUI = {
     return clean;
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setRestockPresetQty` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} qty - Tham số đầu vào `qty`.
+   * @param {*} btnEl - Tham số đầu vào `btnEl`.
+   * @returns {void}
+   */
   setRestockPresetQty(qty, btnEl) {
     const input = document.getElementById("invRestockQtyInput");
     if (input) {
@@ -3838,6 +4449,13 @@ const AppUI = {
     }
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openRestockPopover` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @param {*} btnEl - Tham số đầu vào `btnEl`.
+   * @param {*} ev - Tham số đầu vào `ev`.
+   * @returns {void}
+   */
   openRestockPopover(sku, btnEl, ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     const popEl = document.getElementById("invRestockPopover");
@@ -4006,6 +4624,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeRestockPopover` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   closeRestockPopover() {
     const popEl = document.getElementById("invRestockPopover");
     if (popEl) {
@@ -4014,6 +4636,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `submitRestockPopover` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @returns {void}
+   */
   submitRestockPopover(sku) {
     const qtyInput = document.getElementById("invRestockQtyInput");
     const qty = qtyInput ? parseInt(qtyInput.value, 10) : 0;
@@ -4027,6 +4654,11 @@ const AppUI = {
   // ============================================================================
   // QUẢN LÝ NHÂN SỰ, MA TRẬN PHÂN QUYỀN & THIẾT BỊ TIN CẬY (Tab Nhân sự)
   // ============================================================================
+  /**
+   * Truy xuất và tính toán dữ liệu `getEyeIconSvg` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} isRevealed - Tham số đầu vào `isRevealed`.
+   * @returns {*}
+   */
   getEyeIconSvg(isRevealed = false) {
     if (isRevealed) {
       return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -4034,6 +4666,12 @@ const AppUI = {
     return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleStaffPasswordVisibility` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} inputId - Tham số đầu vào `inputId`.
+   * @param {*} btnId - Tham số đầu vào `btnId`.
+   * @returns {void}
+   */
   toggleStaffPasswordVisibility(inputId, btnId) {
     if (typeof document === "undefined") return;
     const inp = document.getElementById(inputId);
@@ -4049,6 +4687,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `resetStaffPasswordFieldVisibility` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} inputId - Tham số đầu vào `inputId`.
+   * @param {*} btnId - Tham số đầu vào `btnId`.
+   * @returns {void}
+   */
   resetStaffPasswordFieldVisibility(inputId, btnId) {
     if (typeof document === "undefined") return;
     const inp = document.getElementById(inputId);
@@ -4061,6 +4705,13 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderPermissionMatrix` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} prefix - Tham số đầu vào `prefix`.
+   * @param {*} permsInput - Tham số đầu vào `permsInput`.
+   * @param {*} _unusedIsRoot - Tham số đầu vào `_unusedIsRoot`.
+   * @returns {void}
+   */
   renderPermissionMatrix(prefix, permsInput, _unusedIsRoot = false) {
     const container = document.getElementById(prefix === "edit" ? "editUserPermMatrixBox" : "newUserPermMatrixBox");
     if (!container) return;
@@ -4138,6 +4789,14 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handlePermCheckboxToggle` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} prefix - Tham số đầu vào `prefix`.
+   * @param {*} modKey - Tham số đầu vào `modKey`.
+   * @param {*} permType - Tham số đầu vào `permType`.
+   * @param {*} checked - Tham số đầu vào `checked`.
+   * @returns {void}
+   */
   handlePermCheckboxToggle(prefix, modKey, permType, checked) {
     const box = document.getElementById(prefix === "edit" ? "editUserPermMatrixBox" : "newUserPermMatrixBox");
     if (!box) return;
@@ -4151,6 +4810,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `readPermissionMatrix` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} prefix - Tham số đầu vào `prefix`.
+   * @param {*} _unusedIsRoot - Tham số đầu vào `_unusedIsRoot`.
+   * @returns {void}
+   */
   readPermissionMatrix(prefix, _unusedIsRoot = false) {
     const box = document.getElementById(prefix === "edit" ? "editUserPermMatrixBox" : "newUserPermMatrixBox");
     const out = typeof window.getEmptyCustomPermissions === "function" ? window.getEmptyCustomPermissions() : { settings: {} };
@@ -4188,6 +4853,10 @@ const AppUI = {
     return out;
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openAddUserModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   openAddUserModal() {
     if (!this.guardModuleAction("staff", "tạo tài khoản nhân sự")) return;
     const modal = document.getElementById("addUserModal");
@@ -4219,12 +4888,21 @@ const AppUI = {
     if (nameEl && typeof nameEl.focus === "function") nameEl.focus();
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeAddUserModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   closeAddUserModal() {
     this.resetStaffPasswordFieldVisibility("newUserPassword", "btnToggleNewUserPassword");
     const modal = document.getElementById("addUserModal");
     if (modal) modal.classList.remove("open");
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleRoleSelectChange` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} val - Tham số đầu vào `val`.
+   * @returns {void}
+   */
   handleRoleSelectChange(val) {
     const customRoleWrap = document.getElementById("customRoleWrap");
     const customRoleInput = document.getElementById("newUserCustomRole");
@@ -4243,6 +4921,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleAddNewUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {Promise<*>}
+   */
   async handleAddNewUser() {
     if (!this.guardModuleAction("staff", "tạo tài khoản nhân sự")) return;
     const fullName = document.getElementById("newUserFullName").value;
@@ -4322,6 +5004,11 @@ const AppUI = {
 
   pendingDeleteUserId: null,
 
+  /**
+   * Thực hiện xử lý chức năng `promptDeleteUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {void}
+   */
   promptDeleteUser(userId) {
     if (!this.guardModuleAction("staff", "xóa tài khoản nhân sự")) return;
     const u = (window.userAuth.users || []).find(
@@ -4361,12 +5048,20 @@ const AppUI = {
     if (modal) modal.classList.add("open");
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeConfirmDeleteModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   closeConfirmDeleteModal() {
     this.pendingDeleteUserId = null;
     const modal = document.getElementById("confirmDeleteUserModal");
     if (modal) modal.classList.remove("open");
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `executeDeleteUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {Promise<*>}
+   */
   async executeDeleteUser() {
     if (!this.guardModuleAction("staff", "xóa tài khoản nhân sự")) return;
     if (!this.pendingDeleteUserId) {
@@ -4386,6 +5081,11 @@ const AppUI = {
   activeEditUserId: null,
   activeEditUserTab: "perms",
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `clearRevealedVerifyChannel` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} reRender - Tham số đầu vào `reRender`.
+   * @returns {void}
+   */
   clearRevealedVerifyChannel(reRender = false) {
     if (this._revealChannelTimerId && typeof clearInterval === "function") {
       clearInterval(this._revealChannelTimerId);
@@ -4406,12 +5106,22 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `canRevealTargetVerifyChannel` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} u - Tham số đầu vào `u`.
+   * @returns {boolean}
+   */
   canRevealTargetVerifyChannel(u) {
     if (!u || !String(u.verifyChannelMasked || "").trim()) return false;
     if (this.isUserSystemAdmin(u) && !this.isCurrentUserSystemAdmin()) return false;
     return true;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncEditVerifyChannelHintUI` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} u - Tham số đầu vào `u`.
+   * @returns {void}
+   */
   syncEditVerifyChannelHintUI(u) {
     if (typeof document === "undefined") return;
     const rowEl = document.getElementById("editVerifyChannelHintRow");
@@ -4446,6 +5156,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleToggleRevealVerifyChannel` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {Promise<*>}
+   */
   async handleToggleRevealVerifyChannel() {
     if (!this.guardModuleAction("staff", "xem đầy đủ kênh nhận mã xác thực")) return;
     if (!this.activeEditUserId) return;
@@ -4512,6 +5226,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderEditUserDetailsTab` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {void}
+   */
   renderEditUserDetailsTab(userId) {
     if (typeof document === "undefined") return;
     const wrapEl = document.getElementById("editUserDetailsTableWrap");
@@ -4634,6 +5353,11 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openEditUserModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {void}
+   */
   openEditUserModal(userId) {
     if (!this.guardModuleAction("staff", "chỉnh sửa hồ sơ nhân sự")) return;
     const u = (window.userAuth.users || []).find(
@@ -4730,6 +5454,11 @@ const AppUI = {
     modal.classList.add("open");
   },
 
+  /**
+   * Thực hiện xử lý chức năng `switchEditUserTab` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {void}
+   */
   switchEditUserTab(tabKey) {
     this.activeEditUserTab = tabKey === "devices" ? "devices" : tabKey === "details" ? "details" : "perms";
     const permsPanel = document.getElementById("editUserTabPermsPanel");
@@ -4759,6 +5488,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderEditUserDevicesList` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {Promise<*>}
+   */
   async renderEditUserDevicesList(userId) {
     const listEl = document.getElementById("editUserDevicesList");
     if (!listEl) return;
@@ -4810,6 +5544,11 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleRevokeSingleDevice` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} deviceId - Tham số đầu vào `deviceId`.
+   * @returns {Promise<*>}
+   */
   async handleRevokeSingleDevice(deviceId) {
     if (!this.guardModuleAction("staff", "thu hồi thiết bị tin cậy")) return;
     if (!this.activeEditUserId || !deviceId) return;
@@ -4821,6 +5560,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleRevokeAllDevices` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {Promise<*>}
+   */
   async handleRevokeAllDevices() {
     if (!this.guardModuleAction("staff", "đăng xuất khỏi mọi thiết bị")) return;
     if (!this.activeEditUserId) return;
@@ -4834,6 +5577,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleEditRoleChange` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   handleEditRoleChange() {
     const roleSelect = document.getElementById("editRole");
     const customWrap = document.getElementById("editCustomRoleWrap");
@@ -4856,6 +5603,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeEditUserModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   closeEditUserModal() {
     this.clearRevealedVerifyChannel(false);
     this.resetStaffPasswordFieldVisibility("editPassword", "btnToggleEditUserPassword");
@@ -4864,6 +5615,10 @@ const AppUI = {
     if (modal) modal.classList.remove("open");
   },
 
+  /**
+   * Đọc/ghi trạng thái giao diện `saveEditUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {Promise<*>}
+   */
   async saveEditUser() {
     if (!this.guardModuleAction("staff", "lưu thay đổi hồ sơ nhân sự")) return;
     const targetUserId = document.getElementById("editTargetUserId").value;
@@ -5004,6 +5759,12 @@ const AppUI = {
 
   pendingSuspendUserId: null,
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleToggleUserStatus` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @param {*} isCurrentlyActive - Tham số đầu vào `isCurrentlyActive`.
+   * @returns {Promise<*>}
+   */
   async handleToggleUserStatus(userId, isCurrentlyActive) {
     if (!this.guardModuleAction("staff", "thay đổi trạng thái tài khoản")) return;
     const u = (window.userAuth.users || []).find(
@@ -5059,6 +5820,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `addMonthsToDateSafe` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} baseDate - Tham số đầu vào `baseDate`.
+   * @param {*} monthsToAdd - Tham số đầu vào `monthsToAdd`.
+   * @returns {void}
+   */
   addMonthsToDateSafe(baseDate, monthsToAdd) {
     const src = baseDate instanceof Date ? baseDate : new Date();
     const target = new Date(src.getFullYear(), src.getMonth() + Number(monthsToAdd || 0), 1, src.getHours(), src.getMinutes(), 0, 0);
@@ -5067,6 +5834,10 @@ const AppUI = {
     return target;
   },
 
+  /**
+   * Thực hiện xử lý chức năng `initSuspendPickerModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   initSuspendPickerModal() {
     const now = new Date();
     const def = new Date(now.getTime() + 60 * 60 * 1000);
@@ -5086,6 +5857,10 @@ const AppUI = {
     this.syncSuspendPickerUI();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `populateSuspendCalSelects` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   populateSuspendCalSelects() {
     if (typeof document === "undefined") return;
     const monthSel = document.getElementById("suspendCalMonthSelect");
@@ -5103,6 +5878,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showSuspendDateTimeError` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} msg - Tham số đầu vào `msg`.
+   * @returns {void}
+   */
   showSuspendDateTimeError(msg) {
     if (typeof document === "undefined") return;
     const errEl = document.getElementById("suspendDateTimeError");
@@ -5112,6 +5892,10 @@ const AppUI = {
     errEl.classList.toggle("hidden", !clean);
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getFormattedSuspendPickerValues` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {*}
+   */
   getFormattedSuspendPickerValues() {
     const st = this._suspendPickerState || { preset: "indefinite" };
     if (st.preset === "indefinite") {
@@ -5129,6 +5913,11 @@ const AppUI = {
     };
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setSuspendPreset` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} presetOrDays - Tham số đầu vào `presetOrDays`.
+   * @returns {void}
+   */
   setSuspendPreset(presetOrDays) {
     let key = String(presetOrDays === undefined || presetOrDays === null ? "indefinite" : presetOrDays).trim().toLowerCase();
     if (key === "0") key = "indefinite";
@@ -5178,6 +5967,10 @@ const AppUI = {
     this.syncSuspendPickerUI();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleSuspendDateTimePicker` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   toggleSuspendDateTimePicker() {
     const st = this._suspendPickerState || { preset: "indefinite", isOpen: false };
     if (st.preset === "indefinite") {
@@ -5189,6 +5982,11 @@ const AppUI = {
     this.syncSuspendPickerUI();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `shiftSuspendCalendarMonth` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   shiftSuspendCalendarMonth(delta) {
     const st = this._suspendPickerState;
     if (!st) return;
@@ -5217,6 +6015,10 @@ const AppUI = {
     this.renderSuspendCalendarGrid();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleSuspendCalSelectChange` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   handleSuspendCalSelectChange() {
     if (typeof document === "undefined") return;
     const st = this._suspendPickerState;
@@ -5228,6 +6030,13 @@ const AppUI = {
     this.renderSuspendCalendarGrid();
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectSuspendCalendarDay` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} year - Tham số đầu vào `year`.
+   * @param {*} month - Tham số đầu vào `month`.
+   * @param {*} day - Tham số đầu vào `day`.
+   * @returns {void}
+   */
   selectSuspendCalendarDay(year, month, day) {
     const st = this._suspendPickerState;
     if (!st) return;
@@ -5245,6 +6054,12 @@ const AppUI = {
     this.syncSuspendPickerUI();
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectSuspendTimePart` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} part - Tham số đầu vào `part`.
+   * @param {*} val - Tham số đầu vào `val`.
+   * @returns {void}
+   */
   selectSuspendTimePart(part, val) {
     const st = this._suspendPickerState;
     if (!st) return;
@@ -5266,11 +6081,21 @@ const AppUI = {
     this.syncSuspendPickerUI();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleSuspendTimeNumberInput` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} part - Tham số đầu vào `part`.
+   * @param {*} rawVal - Tham số đầu vào `rawVal`.
+   * @returns {void}
+   */
   handleSuspendTimeNumberInput(part, rawVal) {
     if (rawVal === "" || rawVal === null || rawVal === undefined) return;
     this.selectSuspendTimePart(part, rawVal);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderSuspendCalendarGrid` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   renderSuspendCalendarGrid() {
     if (typeof document === "undefined") return;
     const st = this._suspendPickerState;
@@ -5321,6 +6146,10 @@ const AppUI = {
     gridEl.innerHTML = cells.join("");
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderSuspendTimeLists` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   renderSuspendTimeLists() {
     if (typeof document === "undefined") return;
     const st = this._suspendPickerState;
@@ -5347,6 +6176,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncSuspendPickerUI` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   syncSuspendPickerUI() {
     if (typeof document === "undefined") return;
     const st = this._suspendPickerState;
@@ -5374,6 +6207,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `validateSuspendDateTime` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   validateSuspendDateTime() {
     const st = this._suspendPickerState || { preset: "indefinite" };
     if (st.preset === "indefinite") {
@@ -5390,6 +6227,10 @@ const AppUI = {
     return { ok: true, value: this.getFormattedSuspendPickerValues().canonical };
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeUserSuspendModal` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   closeUserSuspendModal() {
     this.pendingSuspendUserId = null;
     this.showSuspendDateTimeError("");
@@ -5397,6 +6238,10 @@ const AppUI = {
     if (modal) modal.classList.remove("open");
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `confirmSuspendUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {Promise<*>}
+   */
   async confirmSuspendUser() {
     if (!this.guardModuleAction("staff", "tạm khóa tài khoản")) return;
     if (!this.pendingSuspendUserId) return;
@@ -5430,6 +6275,10 @@ const AppUI = {
   // ============================================================================
   // RENDER TOÀN BỘ GIAO DIỆN DASHBOARD & CÁC PHÂN HỆ
   // ============================================================================
+  /**
+   * Kết xuất đồng bộ toàn bộ các bảng, KPI, biểu đồ và bộ đếm phân hệ theo trạng thái dữ liệu mới nhất.
+   * @returns {void}
+   */
   renderAll() {
     this.renderShippingTab();
     this.renderKPIsAndBadges();
@@ -5463,17 +6312,31 @@ const AppUI = {
   // ============================================================================
   // PHÂN HỆ DOANH THU & PHÂN TÍCH — 100% DỮ LIỆU THỰC <= Date.now() (v38)
   // ============================================================================
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatRevPercentVi` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} pct - Tham số đầu vào `pct`.
+   * @returns {*}
+   */
   formatRevPercentVi(pct) {
     const num = Number.isFinite(pct) ? pct : 0;
     return num.toFixed(1).replace(".", ",");
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatRevTimestampDisplay` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} dtObj - Tham số đầu vào `dtObj`.
+   * @returns {*}
+   */
   formatRevTimestampDisplay(dtObj) {
     const d = dtObj instanceof Date && !isNaN(dtObj.getTime()) ? dtObj : new Date();
     const pad = (n) => String(n).padStart(2, "0");
     return `Cập nhật: ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getRevenueChannelMetaMap` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {*}
+   */
   getRevenueChannelMetaMap() {
     const isDark = this.currentTheme === "dark";
     if (isDark) {
@@ -5494,6 +6357,11 @@ const AppUI = {
     };
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `classifyRevOrder` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @returns {*}
+   */
   classifyRevOrder(ord) {
     const isCancelled = Boolean(
       ord && (ord.status === "CANCELLED" || ord.status === "INVALID" || ord.platformStatus === "CANCELLED")
@@ -5506,6 +6374,10 @@ const AppUI = {
   },
 
   // Tập dữ liệu theo tháng 100% từ đơn hàng thực tế hợp lệ (<= Date.now()), xóa sạch baseMonths ảo
+  /**
+   * Truy xuất và tính toán dữ liệu `getMonthlyHistoricalDataset` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {*}
+   */
   getMonthlyHistoricalDataset() {
     const liveOrders =
       typeof this.getValidOrdersUpToNow === "function"
@@ -5605,6 +6477,10 @@ const AppUI = {
     return monthsMap;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncRevenueFilterOptions` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   syncRevenueFilterOptions() {
     const allMonths = this.getMonthlyHistoricalDataset();
     const orderedKeys = Object.keys(allMonths).sort();
@@ -5709,6 +6585,10 @@ const AppUI = {
     toggle("revDonutDayEndGroup", activeMode === "DAY");
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getRevenueActiveFilterContext` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {*}
+   */
   getRevenueActiveFilterContext() {
     this.syncRevenueFilterOptions();
 
@@ -5862,6 +6742,10 @@ const AppUI = {
     };
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onRevenueFilterChange` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   onRevenueFilterChange() {
     const mode = document.getElementById("revDonutFilterMode")?.value || "ALL";
     if (mode === "DAY") {
@@ -5870,6 +6754,10 @@ const AppUI = {
     this.renderRevenueAnalyticsView();
   },
 
+  /**
+   * Kết xuất màn hình Phân tích Doanh thu: 6 chỉ số tổng quan, xếp hạng kênh, biểu đồ Donut 5 kênh, sản phẩm bán chạy và đường xu hướng Spline.
+   * @returns {void}
+   */
   renderRevenueAnalyticsView() {
     if (!this.dashboardOpenedAt) {
       this.dashboardOpenedAt = new Date();
@@ -5892,11 +6780,20 @@ const AppUI = {
   },
 
   // 1. LÀM MỚI MỐC GIỜ & 6 THẺ DOANH THU 5 KÊNH (ĐỒNG BỘ 100% DỮ LIỆU THỰC)
+  /**
+   * Thực hiện xử lý chức năng `refreshOneMonthTimestamp` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   refreshOneMonthTimestamp() {
     this.dashboardOpenedAt = new Date();
     this.renderRevenueAnalyticsView();
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderOneMonthRevenueOverview` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} precomputedData - Tham số đầu vào `precomputedData`.
+   * @returns {void}
+   */
   renderOneMonthRevenueOverview(precomputedData) {
     const grid = document.getElementById("oneMonthRevenueGrid");
     const timeLabel = document.getElementById("oneMonthRollingTimeLabel");
@@ -5965,10 +6862,18 @@ const AppUI = {
   },
 
   // 2. TAB 2 THẺ GỘP: XẾP HẠNG 3 KÊNH BÁN HÀNG DẪN ĐẦU VỀ DOANH THU (100% SỐ LIỆU THỰC)
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onUnifiedRankingFilterModeChange` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   onUnifiedRankingFilterModeChange() {
     this.renderRevenueAnalyticsView();
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncTop3RankingSelectedState` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   syncTop3RankingSelectedState() {
     const activeKey = this.activePieChannel;
     const cols = document.querySelectorAll("#unifiedTop3RankingBarContainer .bar-col-item");
@@ -5981,6 +6886,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderUnifiedTop3ChannelRankingChart` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} precomputedCtx - Tham số đầu vào `precomputedCtx`.
+   * @returns {void}
+   */
   renderUnifiedTop3ChannelRankingChart(precomputedCtx) {
     const container = document.getElementById("unifiedTop3RankingBarContainer");
     const noticeEl = document.getElementById("unifiedRankingFilterNotice");
@@ -6127,11 +7037,20 @@ const AppUI = {
   activePieChannel: null,
   topProductsLimit: 10,
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onRevDonutFilterModeChange` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   onRevDonutFilterModeChange() {
     this.syncRevenueFilterOptions();
     this.renderRevenueAnalyticsView();
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getFiveChannelSoldDataset` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} precomputedCtx - Tham số đầu vào `precomputedCtx`.
+   * @returns {*}
+   */
   getFiveChannelSoldDataset(precomputedCtx) {
     const ctx = precomputedCtx || this._lastRevContext || this.getRevenueActiveFilterContext();
     const channelMeta = this.getRevenueChannelMetaMap();
@@ -6169,6 +7088,16 @@ const AppUI = {
     };
   },
 
+  /**
+   * Thực hiện xử lý chức năng `createDonutSectorPath` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} cx - Tham số đầu vào `cx`.
+   * @param {*} cy - Tham số đầu vào `cy`.
+   * @param {*} rInner - Tham số đầu vào `rInner`.
+   * @param {*} rOuter - Tham số đầu vào `rOuter`.
+   * @param {*} startDeg - Tham số đầu vào `startDeg`.
+   * @param {*} endDeg - Tham số đầu vào `endDeg`.
+   * @returns {*}
+   */
   createDonutSectorPath(cx, cy, rInner, rOuter, startDeg, endDeg) {
     const clampedEnd = endDeg - startDeg >= 359.99 ? startDeg + 359.95 : endDeg;
     const toRad = (deg) => ((deg - 90) * Math.PI) / 180;
@@ -6197,6 +7126,11 @@ const AppUI = {
     ].join(" ");
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderFiveChannelSoldPieChart` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} precomputedCtx - Tham số đầu vào `precomputedCtx`.
+   * @returns {void}
+   */
   renderFiveChannelSoldPieChart(precomputedCtx) {
     const svgEl = document.getElementById("soldChannelPieSvg");
     if (!svgEl) return;
@@ -6289,6 +7223,11 @@ const AppUI = {
     this.updateSoldPieInteractiveState(false);
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectPieChannel` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} chKey - Tham số đầu vào `chKey`.
+   * @returns {void}
+   */
   selectPieChannel(chKey) {
     if (!chKey || this.activePieChannel === chKey) {
       this.activePieChannel = null;
@@ -6298,6 +7237,11 @@ const AppUI = {
     this.updateSoldPieInteractiveState(true);
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateSoldPieInteractiveState` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} animateHub - Tham số đầu vào `animateHub`.
+   * @returns {void}
+   */
   updateSoldPieInteractiveState(animateHub = true) {
     const data = this._lastSoldPieData || this.getFiveChannelSoldDataset();
     const activeKey = this.activePieChannel;
@@ -6395,6 +7339,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setTopProductsLimit` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} limit - Tham số đầu vào `limit`.
+   * @returns {void}
+   */
   setTopProductsLimit(limit) {
     this.topProductsLimit = limit === 50 ? 50 : 10;
     const btn10 = document.getElementById("btnTop10Products");
@@ -6409,6 +7358,10 @@ const AppUI = {
   },
 
   // Danh mục 25 sản phẩm Thời trang thực tế từ kho — xóa sạch baseSold & 25 mã biến thể ảo
+  /**
+   * Truy xuất và tính toán dữ liệu `getTopSellingProductsCatalog` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {*}
+   */
   getTopSellingProductsCatalog() {
     const inv =
       typeof this.getEffectiveInventoryAtNow === "function"
@@ -6427,6 +7380,11 @@ const AppUI = {
     }));
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderTopSellingProductsList` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} precomputedData - Tham số đầu vào `precomputedData`.
+   * @returns {void}
+   */
   renderTopSellingProductsList(precomputedData) {
     const listContainer = document.getElementById("topProductsListContainer");
     const subtitleEl = document.getElementById("topProductsSubtitle");
@@ -6584,6 +7542,10 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderKPIsAndBadges` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   renderKPIsAndBadges() {
     const orders = typeof this.getValidOrdersUpToNow === "function" ? this.getValidOrdersUpToNow() : (window.omsEngine ? window.omsEngine.orders : []);
     const inv = typeof this.getEffectiveInventoryAtNow === "function" ? this.getEffectiveInventoryAtNow() : (window.omsEngine ? window.omsEngine.inventory : []);
@@ -6680,6 +7642,10 @@ const AppUI = {
     this.updateStaffPendingBadge();
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderCharts` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   renderCharts() {
     const orders = typeof this.getValidOrdersUpToNow === "function" ? this.getValidOrdersUpToNow() : window.omsEngine.orders;
     const allocated = orders.filter((o) => o.status === "ALLOCATED").length;
@@ -6750,6 +7716,10 @@ const AppUI = {
   _lastSplineMetrics: null,
   _lastMeasuredSplineW: 0,
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncRevenueBottomTabUI` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   syncRevenueBottomTabUI() {
     const isTop3 = this.revenueBottomTab === "top3";
     const titleEl = document.getElementById("revCombinedCardTitle");
@@ -6784,6 +7754,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `switchRevenueBottomTab` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {void}
+   */
   switchRevenueBottomTab(tabKey) {
     const target = tabKey === "top3" ? "top3" : "spline";
     this.revenueBottomTab = target;
@@ -6802,6 +7777,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatSplineRatePct` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} pct - Tham số đầu vào `pct`.
+   * @returns {*}
+   */
   formatSplineRatePct(pct) {
     const num = Number.isFinite(pct) ? pct : 0;
     if (Math.abs(num - Math.round(num)) < 0.05) {
@@ -6810,6 +7790,10 @@ const AppUI = {
     return `${num.toFixed(1).replace(".", ",")}%`;
   },
 
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `ensureMonthlySplineResizeBinding` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   ensureMonthlySplineResizeBinding() {
     if (this._splineResizeBound || typeof window === "undefined" || typeof window.addEventListener !== "function") {
       return;
@@ -6826,6 +7810,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleMonthlyTrendLineClick` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} seriesType - Tham số đầu vào `seriesType`.
+   * @returns {void}
+   */
   handleMonthlyTrendLineClick(seriesType) {
     if (!this.activeMonthlyChartDots) {
       this.activeMonthlyChartDots = new Set();
@@ -6859,6 +7848,11 @@ const AppUI = {
     this.renderMonthlyTrendsChartLabels();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleMonthlyChartDotClick` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} circleEl - Tham số đầu vào `circleEl`.
+   * @returns {void}
+   */
   handleMonthlyChartDotClick(circleEl) {
     if (!circleEl) return;
     const type = circleEl.getAttribute("data-type") || "import";
@@ -6897,6 +7891,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleMonthlySplinePointerMove` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} evt - Tham số đầu vào `evt`.
+   * @returns {void}
+   */
   handleMonthlySplinePointerMove(evt) {
     const svgEl = document.getElementById("monthlyTrendsSplineSvg");
     const stageEl = document.getElementById("revSplineStage");
@@ -6993,6 +7992,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Ẩn thông báo hoặc thành phần giao diện `hideMonthlySplineHover` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   hideMonthlySplineHover() {
     const bandEl = document.getElementById("revSplineHoverBand");
     const guideEl = document.getElementById("revSplineHoverGuide");
@@ -7006,6 +8009,10 @@ const AppUI = {
     xTexts.forEach((txt) => txt.classList.remove("is-active-x"));
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getMonthlySplineThemeColors` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {*}
+   */
   getMonthlySplineThemeColors() {
     const isDark = this.currentTheme === "dark";
     return {
@@ -7029,6 +8036,10 @@ const AppUI = {
     };
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderMonthlyTrendsChartLabels` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   renderMonthlyTrendsChartLabels() {
     const group = document.getElementById("chartDotsLabelsGroup");
     if (!group) return;
@@ -7228,6 +8239,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleAllMonthlyTrendsNumbers` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   toggleAllMonthlyTrendsNumbers() {
     const allDots = Array.from(document.querySelectorAll(".chart-interactive-dot"));
     if (!this.activeMonthlyChartDots) {
@@ -7257,11 +8272,20 @@ const AppUI = {
     this.renderMonthlyTrendsChartLabels();
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onMonthlyTrendsFilterModeChange` thuộc phân hệ Phân tích Doanh thu.
+   * @returns {void}
+   */
   onMonthlyTrendsFilterModeChange() {
     this.renderRevenueAnalyticsView();
   },
 
   // Khối 3: Biểu đồ đường cong Spline 100% từ đơn hàng thực tế <= Date.now() (xóa sạch patternRec & tỷ lệ giả)
+  /**
+   * Kết xuất thành phần giao diện `renderMonthlyTrendsByFilter` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} precomputedCtx - Tham số đầu vào `precomputedCtx`.
+   * @returns {void}
+   */
   renderMonthlyTrendsByFilter(precomputedCtx) {
     const ctx = precomputedCtx || this._lastRevContext || this.getRevenueActiveFilterContext();
     const allMonths = ctx.allMonths || this.getMonthlyHistoricalDataset();
@@ -7427,6 +8451,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateMonthlyTrendsSplineSvg` thuộc phân hệ Phân tích Doanh thu.
+   * @param {*} data - Tham số đầu vào `data`.
+   * @returns {void}
+   */
   updateMonthlyTrendsSplineSvg(data) {
     this.ensureMonthlySplineResizeBinding();
     this._lastSplineData = data;
@@ -7693,6 +8722,11 @@ const AppUI = {
     this.renderMonthlyTrendsChartLabels();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleChannelConnection` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} chKey - Tham số đầu vào `chKey`.
+   * @returns {void}
+   */
   toggleChannelConnection(chKey) {
     if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("channels")) {
       alert("Tài khoản của bạn không có quyền bật hoặc tạm ngưng kết nối kênh bán hàng.");
@@ -7703,6 +8737,12 @@ const AppUI = {
     this.renderAll();
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setChannelConnection` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} chKey - Tham số đầu vào `chKey`.
+   * @param {*} targetState - Tham số đầu vào `targetState`.
+   * @returns {void}
+   */
   setChannelConnection(chKey, targetState) {
     if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("channels")) {
       alert("Tài khoản của bạn không có quyền bật hoặc tạm ngưng kết nối kênh bán hàng.");
@@ -7715,6 +8755,10 @@ const AppUI = {
     this.toggleChannelConnection(chKey);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderChannelStrip` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   renderChannelStrip() {
     this.updateIngestConnectedChannelsHint();
     this.syncSimChannelOptions();
@@ -7832,6 +8876,10 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderActionableAlerts` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   renderActionableAlerts() {
     const container = document.getElementById("actionableAlertsContainer");
     if (!container) return;
@@ -7895,6 +8943,10 @@ const AppUI = {
     container.innerHTML = items.join("");
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getFilteredIngestOrders` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {*}
+   */
   getFilteredIngestOrders() {
     const validOrders =
       typeof this.getValidOrdersUpToNow === "function"
@@ -7954,6 +9006,11 @@ const AppUI = {
     return { validOrders, list, urgentCount };
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setOrdersQuickMode` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} mode - Tham số đầu vào `mode`.
+   * @returns {void}
+   */
   setOrdersQuickMode(mode) {
     this.ordersQuickMode = mode === "URGENT" ? "URGENT" : "ALL";
     this.ordersUrgentManualSort = false;
@@ -7962,6 +9019,11 @@ const AppUI = {
     this.renderOrdersTable();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleOrdersFilterDrawer` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleOrdersFilterDrawer(forceOpen) {
     this.ordersFilterDrawerOpen = typeof forceOpen === "boolean" ? forceOpen : !this.ordersFilterDrawerOpen;
     const drawer = document.getElementById("ordersAdvancedFilterDrawer");
@@ -7975,6 +9037,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncOrdersFilterDrawerBadge` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   syncOrdersFilterDrawerBadge() {
     let activeCount = 0;
     if (this.currentChannelFilter && this.currentChannelFilter !== "ALL") activeCount += 1;
@@ -8012,6 +9078,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncOrdersTimeSortIcon` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   syncOrdersTimeSortIcon() {
     const icon = document.getElementById("ordersTimeSortIcon");
     if (icon) {
@@ -8019,6 +9089,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleOrdersTimeSort` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   toggleOrdersTimeSort() {
     this.orderSortMode = this.orderSortMode === "OLDEST_FIRST" ? "NEWEST_FIRST" : "OLDEST_FIRST";
     this.ordersUrgentManualSort = true;
@@ -8028,6 +9102,10 @@ const AppUI = {
     this.renderOrdersTable();
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `resetOrdersFilters` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   resetOrdersFilters() {
     this.ordersQuickMode = "ALL";
     this.ordersUrgentManualSort = false;
@@ -8050,6 +9128,11 @@ const AppUI = {
     this.renderOrdersTable();
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncIngestBatchControls` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} pageItems - Tham số đầu vào `pageItems`.
+   * @returns {void}
+   */
   syncIngestBatchControls(pageItems) {
     if (!this.ingestSelectedOrderIds) this.ingestSelectedOrderIds = new Set();
     const pageUnconfirmedIds = (pageItems || [])
@@ -8088,6 +9171,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleSelectAllIngestOrders` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} checked - Tham số đầu vào `checked`.
+   * @returns {void}
+   */
   toggleSelectAllIngestOrders(checked) {
     if (!this.ingestSelectedOrderIds) this.ingestSelectedOrderIds = new Set();
     const { list } = this.getFilteredIngestOrders();
@@ -8110,6 +9198,12 @@ const AppUI = {
     this.renderOrdersTable();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleIngestOrderCheck` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @param {*} checked - Tham số đầu vào `checked`.
+   * @returns {void}
+   */
   toggleIngestOrderCheck(orderId, checked) {
     if (!this.guardModuleAction("ingest", "chọn đơn hàng để duyệt")) return;
     if (!this.ingestSelectedOrderIds) this.ingestSelectedOrderIds = new Set();
@@ -8133,6 +9227,10 @@ const AppUI = {
     this.syncIngestBatchControls(pageItems);
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `batchApproveIngestOrders` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @returns {void}
+   */
   batchApproveIngestOrders() {
     if (!this.guardModuleAction("ingest", "duyệt đơn hàng loạt")) return;
     if (!window.omsEngine || !this.ingestSelectedOrderIds || this.ingestSelectedOrderIds.size === 0) return;
@@ -8198,12 +9296,21 @@ const AppUI = {
     this.renderAll();
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeOrdersPage` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeOrdersPage(delta) {
     const next = (Number(this.currentOrdersPage) || 1) + Number(delta || 0);
     this.currentOrdersPage = Math.max(1, next);
     this.renderOrdersTable();
   },
 
+  /**
+   * Kết xuất bảng danh sách đơn hàng đa kênh 8 cột kèm bộ lọc nhanh, tìm kiếm, sắp xếp và duyệt hàng loạt.
+   * @returns {void}
+   */
   renderOrdersTable() {
     const tbody = document.getElementById("ordersTableBody");
     const countSpan = document.getElementById("orderCountLabel");
@@ -8458,6 +9565,12 @@ const AppUI = {
   dismissedShortageOrderIds: [],
   shortagePopupMobileExpanded: false,
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleToggleOrderConfirm` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @param {*} isChecked - Tham số đầu vào `isChecked`.
+   * @returns {void}
+   */
   handleToggleOrderConfirm(orderId, isChecked) {
     if (!this.guardModuleAction("ingest", "xác nhận hoặc chuyển trạng thái đơn hàng")) return;
     if (!window.omsEngine || typeof window.omsEngine.toggleOrderConfirmation !== "function") return;
@@ -8506,11 +9619,19 @@ const AppUI = {
     this.renderAll();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleShortagePopupMobileExpand` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   toggleShortagePopupMobileExpand() {
     this.shortagePopupMobileExpanded = !this.shortagePopupMobileExpanded;
     this.renderStockShortageCornerPopup();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `goToInventoryForShortage` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   goToInventoryForShortage() {
     let targetFilter = "ALL";
     if (window.omsEngine && Array.isArray(window.omsEngine.orders)) {
@@ -8540,6 +9661,10 @@ const AppUI = {
     this.setInventoryStatusFilter(targetFilter);
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeStockShortagePopup` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   closeStockShortagePopup() {
     if (window.omsEngine && Array.isArray(window.omsEngine.orders)) {
       const nowMs = Date.now();
@@ -8559,6 +9684,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderStockShortageCornerPopup` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @returns {void}
+   */
   renderStockShortageCornerPopup() {
     const popupEl = document.getElementById("stockShortageCornerPopup");
     if (!popupEl || !window.omsEngine) return;
@@ -8669,6 +9798,10 @@ const AppUI = {
     popupEl.classList.remove("hidden");
   },
 
+  /**
+   * Kết xuất bảng quản lý tồn kho 7 cột (Tồn vật lý, Đang giữ, Khả dụng ATP, Chi tiết lô FEFO và nút nhập bổ sung).
+   * @returns {void}
+   */
   renderInventoryTable() {
     this.syncInventoryCategoryControls();
     this.syncSimSkuOptions();
@@ -8864,6 +9997,11 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatDateDot` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} rawDate - Tham số đầu vào `rawDate`.
+   * @returns {*}
+   */
   formatDateDot(rawDate) {
     const str = String(rawDate || "").trim();
     if (!str) return "-";
@@ -8878,6 +10016,11 @@ const AppUI = {
     return str;
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleQrLookupDrawer` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleQrLookupDrawer(forceOpen) {
     this.qrLookupDrawerOpen = typeof forceOpen === "boolean" ? forceOpen : !this.qrLookupDrawerOpen;
     const boxEl = document.getElementById("qrLookupDrawerBox");
@@ -8895,12 +10038,21 @@ const AppUI = {
     }
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeQrLookupPage` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeQrLookupPage(delta) {
     const next = (Number(this.currentQrLookupPage) || 1) + Number(delta || 0);
     this.currentQrLookupPage = Math.max(1, next);
     this.renderQrLookupResults();
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getQrLookupRowsAtNow` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {*}
+   */
   getQrLookupRowsAtNow() {
     const effInv =
       typeof this.getEffectiveInventoryAtNow === "function"
@@ -8952,6 +10104,10 @@ const AppUI = {
     return rows;
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderQrLookupResults` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   renderQrLookupResults() {
     const tbody = document.getElementById("qrLookupTableBody");
     if (!tbody) return;
@@ -9068,6 +10224,11 @@ const AppUI = {
     }
   ],
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getShippingTierPlainLabel` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} tierCode - Tham số đầu vào `tierCode`.
+   * @returns {*}
+   */
   getShippingTierPlainLabel(tierCode) {
     const t = String(tierCode || "TIEU_CHUAN").trim().toUpperCase();
     if (t === "TAI_QUAY") return "Bàn giao trực tiếp";
@@ -9076,6 +10237,11 @@ const AppUI = {
     return "Tiêu chuẩn";
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getWaybillStatusBadgeMeta` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} statusCode - Tham số đầu vào `statusCode`.
+   * @returns {*}
+   */
   getWaybillStatusBadgeMeta(statusCode) {
     const st = String(statusCode || "ISSUED").trim().toUpperCase();
     if (st === "PENDING_PICKUP") return { label: "Chờ lấy hàng", cls: "is-warning" };
@@ -9085,6 +10251,10 @@ const AppUI = {
     return { label: "Đã cấp mã", cls: "is-info" };
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getMergedWaybillRecords` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {*}
+   */
   getMergedWaybillRecords() {
     const validOrders =
       typeof this.getValidOrdersUpToNow === "function"
@@ -9225,6 +10395,10 @@ const AppUI = {
     return merged;
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getFilteredWaybillRecords` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {*}
+   */
   getFilteredWaybillRecords() {
     const allList = this.getMergedWaybillRecords();
     const statusFilter = String(this.waybillHistoryStatusFilter || "ALL").toUpperCase();
@@ -9254,12 +10428,22 @@ const AppUI = {
     return { allList, list };
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setWaybillHistoryStatusFilter` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} statusKey - Tham số đầu vào `statusKey`.
+   * @returns {void}
+   */
   setWaybillHistoryStatusFilter(statusKey) {
     this.waybillHistoryStatusFilter = String(statusKey || "ALL").toUpperCase();
     this.currentWaybillHistoryPage = 1;
     this.renderWaybillHistoryTable();
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeWaybillHistoryPage` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeWaybillHistoryPage(delta) {
     const next = (Number(this.currentWaybillHistoryPage) || 1) + Number(delta || 0);
     this.currentWaybillHistoryPage = Math.max(1, next);
@@ -9267,6 +10451,11 @@ const AppUI = {
   },
 
   // Chuẩn hóa nhãn tên khách hàng hiển thị trong hộp chọn đơn (chỉ tầng hiển thị, không sửa dữ liệu gốc)
+  /**
+   * Thực hiện xử lý chức năng `cleanWaybillPickerCustomerName` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} rawName - Tham số đầu vào `rawName`.
+   * @returns {*}
+   */
   cleanWaybillPickerCustomerName(rawName) {
     const cleaned = String(rawName || "")
       .replace(/\s*\([^)]*(?:mua tại quầy|tại quầy|livestream|chốt đơn|inbox|fanpage|fb|facebook|pos)[^)]*\)/gi, "")
@@ -9275,6 +10464,10 @@ const AppUI = {
     return cleaned || "Khách mua hàng";
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getWaybillPickerOrderBuckets` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {*}
+   */
   getWaybillPickerOrderBuckets() {
     const validOrders =
       typeof this.getValidOrdersUpToNow === "function"
@@ -9353,6 +10546,11 @@ const AppUI = {
     return { unissued, issued, all: [...unissued, ...issued] };
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncWaybillOrderPickerTrigger` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   syncWaybillOrderPickerTrigger(orderId) {
     const mainEl = document.getElementById("wbOrderPickerTriggerMain");
     const chEl = document.getElementById("wbOrderPickerTriggerChannel");
@@ -9390,6 +10588,11 @@ const AppUI = {
     if (chEl) chEl.innerText = chName;
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleWaybillOrderPicker` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleWaybillOrderPicker(forceOpen) {
     const next = typeof forceOpen === "boolean" ? forceOpen : !this.waybillOrderPickerOpen;
     this.waybillOrderPickerOpen = next;
@@ -9409,15 +10612,29 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeWaybillOrderPicker` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   closeWaybillOrderPicker() {
     this.toggleWaybillOrderPicker(false);
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setWaybillOrderPickerTab` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {void}
+   */
   setWaybillOrderPickerTab(tabKey) {
     this.waybillOrderPickerTab = String(tabKey || "UNISSUED").toUpperCase() === "ISSUED" ? "ISSUED" : "UNISSUED";
     this.renderWaybillOrderSelector();
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectWaybillPickerOrder` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   selectWaybillPickerOrder(orderId) {
     if (!orderId) return;
     const hiddenEl = document.getElementById("waybillOrderSelect");
@@ -9427,6 +10644,10 @@ const AppUI = {
     this.onSelectOrderForWaybill(orderId);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderWaybillOrderSelector` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   renderWaybillOrderSelector() {
     const listEl = document.getElementById("waybillOrderPickerList");
     const hiddenEl = document.getElementById("waybillOrderSelect");
@@ -9523,6 +10744,11 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onSelectOrderForWaybill` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   onSelectOrderForWaybill(orderId) {
     if (!orderId) return;
     const ord = window.omsEngine.orders.find((o) => o.orderId === orderId);
@@ -9579,6 +10805,11 @@ const AppUI = {
     this.generateWaybillAndQR(false);
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openWaybillForOrder` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   openWaybillForOrder(orderId) {
     if (!this.guardModuleAction("qr_api", "tạo phiếu vận đơn từ đơn hàng")) return;
     this.switchSidebarTab("qr_api");
@@ -9589,6 +10820,10 @@ const AppUI = {
     this.onSelectOrderForWaybill(orderId);
   },
 
+  /**
+   * Thực hiện xử lý chức năng `regenerateTrackingCodeOnly` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   regenerateTrackingCodeOnly() {
     if (!this.guardModuleAction("qr_api", "tạo mã vận đơn mới")) return;
     const ch = document.getElementById("wbChannel")?.value || "SHOPEE";
@@ -9602,6 +10837,11 @@ const AppUI = {
   },
 
   // Bộ tạo ma trận mã QR chuẩn ISO/IEC 18004 thuần JS (Byte mode, Reed-Solomon GF(256), chọn mask tối ưu)
+  /**
+   * Cài đặt bộ mã hóa mã QR chuẩn ISO/IEC 18004 (kèm sửa lỗi Reed-Solomon) thuần JavaScript phục vụ in phiếu vận đơn.
+   * @param {*} rawText - Tham số đầu vào `rawText`.
+   * @returns {Array<Array<number>>}
+   */
   encodeQrMatrixIso18004(rawText) {
     // 1. Mã hóa chuỗi sang mảng byte UTF-8
     const str = String(rawText || "");
@@ -10009,6 +11249,13 @@ const AppUI = {
   },
 
   // Sinh hình ảnh vector mã QR chuẩn ISO/IEC 18004 kèm vùng yên tĩnh 4 mô-đun trắng
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildQrCodeSvgMarkup` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} payloadText - Tham số đầu vào `payloadText`.
+   * @param {*} size - Tham số đầu vào `size`.
+   * @param {*} fillColor - Tham số đầu vào `fillColor`.
+   * @returns {*}
+   */
   buildQrCodeSvgMarkup(payloadText, size = 124, fillColor = "#000000") {
     const encoded = this.encodeQrMatrixIso18004(payloadText);
     const N = encoded.size;
@@ -10035,6 +11282,12 @@ const AppUI = {
   },
 
   // Bộ sinh Mã vạch 1D Code-128B SVG thuần JS chuẩn ISO/IEC 15417 (0 thư viện ngoài)
+  /**
+   * Sinh đồ họa vector SVG mã vạch Code-128B chuẩn công nghiệp cho phiếu vận đơn nhiệt khổ A6.
+   * @param {*} value - Tham số đầu vào `value`.
+   * @param {*} heightPx - Tham số đầu vào `heightPx`.
+   * @returns {string}
+   */
   generateCode128Svg(value, heightPx = 38) {
     const CODE128_PATTERNS = [
       "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
@@ -10088,6 +11341,11 @@ const AppUI = {
     return `<svg class="wb-a6-barcode-svg" width="100%" height="${h}" viewBox="0 0 ${totalWidth} ${h}" preserveAspectRatio="none" data-code128-value="${safeVal}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" role="img" aria-label="Mã vạch vận đơn ${safeVal}"><rect x="0" y="0" width="${totalWidth}" height="${h}" fill="#FFFFFF" />${bars}</svg>`;
   },
 
+  /**
+   * Chuẩn hóa giá trị đầu vào `normalizeChannelKey` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} channel - Tham số đầu vào `channel`.
+   * @returns {*}
+   */
   normalizeChannelKey(channel) {
     const raw = String(channel || "")
       .normalize("NFD")
@@ -10105,12 +11363,22 @@ const AppUI = {
     return raw;
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolveWaybillTemplateKey` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} channel - Tham số đầu vào `channel`.
+   * @returns {*}
+   */
   resolveWaybillTemplateKey(channel) {
     const chKey = this.normalizeChannelKey(channel);
     if (chKey === "POS") return "pos_receipt";
     return chKey === "TIKTOK" || chKey === "FACEBOOK" ? "tiktok_jt" : "spx";
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getDefaultCarrierForChannel` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} channel - Tham số đầu vào `channel`.
+   * @returns {*}
+   */
   getDefaultCarrierForChannel(channel) {
     const chKey = this.normalizeChannelKey(channel);
     const map = {
@@ -10123,6 +11391,11 @@ const AppUI = {
     return map[chKey] || "SPX Express";
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncWaybillCarrierForChannel` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} channel - Tham số đầu vào `channel`.
+   * @returns {void}
+   */
   syncWaybillCarrierForChannel(channel) {
     const defaultCarrier = this.getDefaultCarrierForChannel(channel);
     if (typeof this.setWaybillCarrierSelectValue === "function") {
@@ -10134,6 +11407,11 @@ const AppUI = {
     return defaultCarrier;
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolveWaybillChannelDisplay` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} channel - Tham số đầu vào `channel`.
+   * @returns {*}
+   */
   resolveWaybillChannelDisplay(channel) {
     const chKey = this.normalizeChannelKey(channel);
     const map = {
@@ -10148,6 +11426,11 @@ const AppUI = {
     return (cfg[chKey] && cfg[chKey].shortName) || String(channel || "Shopee").trim() || "Shopee";
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolveWaybillCarrierShort` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} carrier - Tham số đầu vào `carrier`.
+   * @returns {*}
+   */
   resolveWaybillCarrierShort(carrier) {
     const raw = String(carrier || "").trim();
     if (!raw) return "SPX Express";
@@ -10161,6 +11444,11 @@ const AppUI = {
     return raw.replace(/\s*\(Nhanh\)\s*/i, "").trim() || raw;
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatWaybillDateParts` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} rawTs - Tham số đầu vào `rawTs`.
+   * @returns {*}
+   */
   formatWaybillDateParts(rawTs) {
     const pad = (n) => String(n).padStart(2, "0");
     let dt = null;
@@ -10199,6 +11487,11 @@ const AppUI = {
     return { dateDash, timeHm, compact: `${dateDash} ${timeHm}` };
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolveWaybillRoutingMeta` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} data - Tham số đầu vào `data`.
+   * @returns {*}
+   */
   resolveWaybillRoutingMeta(data) {
     const chKey = this.normalizeChannelKey(data && data.channel);
     const carrierRaw = String((data && data.carrier) || "").trim();
@@ -10364,6 +11657,10 @@ const AppUI = {
     };
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getWaybillFormValues` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {*}
+   */
   getWaybillFormValues() {
     const val = (id, fallback = "") => document.getElementById(id)?.value?.trim() || fallback;
     const num = (id, fallback = 0) => {
@@ -10407,6 +11704,11 @@ const AppUI = {
     };
   },
 
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildWaybillSpxTemplateHtml` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} ctx - Tham số đầu vào `ctx`.
+   * @returns {*}
+   */
   buildWaybillSpxTemplateHtml(ctx) {
     return `
       <div class="wb-a6-sheet wb-a6-tpl-spx" data-label-template="spx" data-channel="${ctx.chKey}">
@@ -10493,6 +11795,11 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildWaybillTiktokJtTemplateHtml` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} ctx - Tham số đầu vào `ctx`.
+   * @returns {*}
+   */
   buildWaybillTiktokJtTemplateHtml(ctx) {
     const addrParts = String(ctx.rawAddress || "")
       .split(",")
@@ -10615,6 +11922,13 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolvePosOrderTotalValue` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} data - Tham số đầu vào `data`.
+   * @param {*} quantity - Tham số đầu vào `quantity`.
+   * @param {*} codVal - Tham số đầu vào `codVal`.
+   * @returns {*}
+   */
   resolvePosOrderTotalValue(data, quantity, codVal) {
     const qty = Math.max(1, Number(quantity) || 1);
     const explicit = Number(data && data.orderTotalValue);
@@ -10641,6 +11955,11 @@ const AppUI = {
     return Math.max(0, Math.round(Number(codVal) || 0));
   },
 
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildWaybillPosReceiptTemplateHtml` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} ctx - Tham số đầu vào `ctx`.
+   * @returns {*}
+   */
   buildWaybillPosReceiptTemplateHtml(ctx) {
     const isDue = ctx.codVal > 0;
     const payStatusBoxHtml = isDue
@@ -10727,6 +12046,12 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildWaybillTicketInnerHtml` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} data - Tham số đầu vào `data`.
+   * @param {*} createdAtStr - Tham số đầu vào `createdAtStr`.
+   * @returns {*}
+   */
   buildWaybillTicketInnerHtml(data, createdAtStr) {
     const safeData = data || {};
     const now = new Date();
@@ -10805,6 +12130,11 @@ const AppUI = {
     return { qrPayload, templateKey, html, createdAtStr: tsText };
   },
 
+  /**
+   * Khởi tạo mã vận đơn, dựng phiếu vận đơn nhiệt khổ A6 theo 3 mẫu (SPX, TikTok/J&T, Hóa đơn POS) kèm mã QR/Code-128B và lưu vào bảng VanDon.
+   * @param {*} saveToHistory - Tham số đầu vào `saveToHistory`.
+   * @returns {void}
+   */
   generateWaybillAndQR(saveToHistory = true) {
     if (saveToHistory && !this.guardModuleAction("qr_api", "lưu và tạo mã vận đơn mới")) return;
     const previewEl = document.getElementById("printableWaybillTicketArea");
@@ -10918,6 +12248,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderWaybillHistoryTable` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   renderWaybillHistoryTable() {
     const tbody = document.getElementById("waybillHistoryTableBody");
     if (!tbody) return;
@@ -11050,6 +12384,11 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Đọc/ghi trạng thái giao diện `loadWaybillRecordToForm` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @returns {void}
+   */
   loadWaybillRecordToForm(trackingCode) {
     const trk = String(trackingCode || "").trim();
     if (!trk) return null;
@@ -11084,6 +12423,11 @@ const AppUI = {
     return found;
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `findWaybillRecordByTracking` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @returns {*}
+   */
   findWaybillRecordByTracking(trackingCode) {
     const trk = String(trackingCode || "").trim();
     if (!trk) return null;
@@ -11092,6 +12436,11 @@ const AppUI = {
   },
 
   // Nút Con mắt trên bảng Danh sách vận đơn: mở hộp thoại xem trước phiếu A6 tại chỗ (KHÔNG ghi đè Khối 1, KHÔNG cuộn trang)
+  /**
+   * Thực hiện xử lý chức năng `previewWaybillFromHistory` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @returns {void}
+   */
   previewWaybillFromHistory(trackingCode) {
     const found = this.findWaybillRecordByTracking(trackingCode);
     if (!found) return;
@@ -11112,11 +12461,19 @@ const AppUI = {
     modalEl.classList.add("open");
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeWaybillPreviewModal` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   closeWaybillPreviewModal() {
     const modalEl = document.getElementById("waybillPreviewModal");
     if (modalEl) modalEl.classList.remove("open");
   },
 
+  /**
+   * Đọc/ghi trạng thái giao diện `loadPreviewedWaybillToForm` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   loadPreviewedWaybillToForm() {
     const rec = this.activePreviewWaybillRecord;
     if (!rec || !rec.trackingCode) return;
@@ -11129,6 +12486,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `printPreviewedWaybillNow` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   printPreviewedWaybillNow() {
     if (!this.canActModule("qr_api") && !this.canActModule("shipping")) {
       this.guardModuleAction("qr_api", "in phiếu vận đơn A6");
@@ -11140,6 +12501,11 @@ const AppUI = {
   },
 
   // Nút Máy in trên bảng Danh sách vận đơn: in trực tiếp 1 chạm không ghi đè biểu mẫu Khối 1
+  /**
+   * Đọc/ghi trạng thái giao diện `loadAndPrintWaybillFromHistory` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @returns {void}
+   */
   loadAndPrintWaybillFromHistory(trackingCode) {
     if (!this.guardModuleAction("qr_api", "in phiếu vận đơn từ lịch sử")) return;
     const found = this.findWaybillRecordByTracking(trackingCode);
@@ -11148,6 +12514,12 @@ const AppUI = {
   },
 
   // Dựng tài liệu in nhiệt A6 độc lập (khổ vật lý 105mm × 148mm, @page size: auto + margin: 0 xóa header/footer trên cả Microsoft Print to PDF A4 & máy in nhiệt A6)
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildWaybillPrintDocumentHtml` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} data - Tham số đầu vào `data`.
+   * @param {*} ticketInnerHtml - Tham số đầu vào `ticketInnerHtml`.
+   * @returns {*}
+   */
   buildWaybillPrintDocumentHtml(data, ticketInnerHtml) {
     const safeTitleTrk = this.escapeLogHtml((data && data.trackingCode) || "ODOMS");
     const isPos = this.normalizeChannelKey(data && data.channel) === "POS";
@@ -12043,6 +13415,11 @@ const AppUI = {
   },
 
   // In trực tiếp phiếu vận đơn A6 1 chạm qua iframe ẩn (không mở cửa sổ phụ about:blank, hỗ trợ truyền dữ liệu riêng overrideData)
+  /**
+   * Thực thi in phiếu vận đơn A6 một chạm thông qua iframe ẩn cục bộ (không mở cửa sổ trắng phụ).
+   * @param {*} overrideData - Tham số đầu vào `overrideData`.
+   * @returns {void}
+   */
   printWaybillQrTicket(overrideData) {
     const isCustomRecord = Boolean(overrideData && typeof overrideData === "object" && overrideData.trackingCode);
     if (isCustomRecord) {
@@ -12118,11 +13495,21 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isStaffGuestAccount` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} u - Tham số đầu vào `u`.
+   * @returns {boolean}
+   */
   isStaffGuestAccount(u) {
     if (!u || u.isHiddenBackup) return false;
     return /^Khách tham quan$/i.test(String(u.role || "").trim());
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isStaffPendingGuestAccount` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} u - Tham số đầu vào `u`.
+   * @returns {boolean}
+   */
   isStaffPendingGuestAccount(u) {
     if (!u || u.isHiddenBackup) return false;
     if (String(u.status || "ACTIVE").trim().toUpperCase() !== "ACTIVE") return false;
@@ -12130,12 +13517,21 @@ const AppUI = {
     return Boolean(gm && gm.isGoogleGuest && gm.reviewStatus === "PENDING");
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setStaffCategoryTab` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} tabKey - Tham số đầu vào `tabKey`.
+   * @returns {void}
+   */
   setStaffCategoryTab(tabKey) {
     const valid = tabKey === "guests" || tabKey === "pending" ? tabKey : "company";
     this.activeStaffCategoryTab = valid;
     this.renderStaffManagement();
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderPendingGuestsAlert` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @returns {void}
+   */
   renderPendingGuestsAlert() {
     const boxEl = document.getElementById("pendingGuestsAlertBox");
     const canManageStaff = this.canActModule("staff");
@@ -12153,11 +13549,21 @@ const AppUI = {
     boxEl.classList.toggle("hidden", !shouldShow);
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleGrantStaffFromGuest` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {void}
+   */
   handleGrantStaffFromGuest(userId) {
     if (!this.guardModuleAction("staff", "cấp quyền nhân viên cho khách tham quan")) return;
     this.openEditUserModal(userId);
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleApproveGuest` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {Promise<*>}
+   */
   async handleApproveGuest(userId) {
     if (!this.guardModuleAction("staff", "duyệt tài khoản khách tham quan")) return;
     if (!window.userAuth || typeof window.userAuth.approveGuestRemote !== "function") return;
@@ -12169,6 +13575,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleRejectGuest` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} userId - Tham số đầu vào `userId`.
+   * @returns {Promise<*>}
+   */
   async handleRejectGuest(userId) {
     if (!this.guardModuleAction("staff", "từ chối quyền truy cập khách tham quan")) return;
     if (!window.userAuth || typeof window.userAuth.rejectGuestRemote !== "function") return;
@@ -12192,6 +13603,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất màn hình Quản trị Nhân sự 7 cột (3 tab phân loại, cột Họ tên 3 dòng kèm trạng thái trực tuyến và thanh thao tác).
+   * @returns {void}
+   */
   renderStaffManagement() {
     const activeTab =
       this.activeStaffCategoryTab === "guests" || this.activeStaffCategoryTab === "pending"
@@ -12488,6 +13903,11 @@ const AppUI = {
     }
   ],
 
+  /**
+   * Thực hiện xử lý chức năng `escapeLogHtml` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} text - Tham số đầu vào `text`.
+   * @returns {*}
+   */
   escapeLogHtml(text) {
     return String(text || "")
       .replace(/&/g, "&amp;")
@@ -12497,6 +13917,11 @@ const AppUI = {
       .replace(/'/g, "&#39;");
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getLogCodeMeta` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} code - Tham số đầu vào `code`.
+   * @returns {*}
+   */
   getLogCodeMeta(code) {
     const key = String(code || "50901");
     for (const grp of this.UNIFIED_LOG_CODE_GROUPS) {
@@ -12523,6 +13948,12 @@ const AppUI = {
     };
   },
 
+  /**
+   * Phân tích và chuyển đổi dữ liệu `parseLogTimestampMs` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} rawTime - Tham số đầu vào `rawTime`.
+   * @param {*} fallbackMs - Tham số đầu vào `fallbackMs`.
+   * @returns {*}
+   */
   parseLogTimestampMs(rawTime, fallbackMs = null) {
     if (typeof fallbackMs === "number" && Number.isFinite(fallbackMs) && fallbackMs > 0) {
       return fallbackMs;
@@ -12599,6 +14030,14 @@ const AppUI = {
     return Number.isFinite(parsed) ? parsed : 0;
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `classifyUnifiedLogEvent` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} cleanText - Tham số đầu vào `cleanText`.
+   * @param {*} rawStatus - Tham số đầu vào `rawStatus`.
+   * @param {*} rawType - Tham số đầu vào `rawType`.
+   * @param {*} source - Tham số đầu vào `source`.
+   * @returns {*}
+   */
   classifyUnifiedLogEvent(cleanText, rawStatus, rawType, source) {
     const txt = String(cleanText || "");
     const stUpper = String(rawStatus || "").toUpperCase();
@@ -12702,6 +14141,12 @@ const AppUI = {
     };
   },
 
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildLogOneLineSummary` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} cleanText - Tham số đầu vào `cleanText`.
+   * @param {*} code - Tham số đầu vào `code`.
+   * @returns {*}
+   */
   buildLogOneLineSummary(cleanText, code) {
     let txt = String(cleanText || "").replace(/\s+/g, " ").trim();
     if (!txt) return "Sự kiện hệ thống";
@@ -12734,6 +14179,11 @@ const AppUI = {
     return txt;
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `extractLogBeforeAfterDiff` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} cleanText - Tham số đầu vào `cleanText`.
+   * @returns {*}
+   */
   extractLogBeforeAfterDiff(cleanText) {
     const txt = String(cleanText || "").trim();
     if (!txt) return null;
@@ -12791,6 +14241,11 @@ const AppUI = {
     return null;
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `extractLogStockPairs` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} cleanText - Tham số đầu vào `cleanText`.
+   * @returns {*}
+   */
   extractLogStockPairs(cleanText) {
     const txt = String(cleanText || "");
     const bracketMatch = txt.match(/\[\s*([^\]]*SP-[^\]]*\|[^\]]*)\s*\]/);
@@ -12809,6 +14264,10 @@ const AppUI = {
       });
   },
 
+  /**
+   * Dựng chuỗi HTML/SVG hoặc cấu trúc dữ liệu `buildUnifiedLogEntries` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {*}
+   */
   buildUnifiedLogEntries() {
     const rawEntries = [];
     const accessLogs = window.userAuth && Array.isArray(window.userAuth.accessLogs) ? window.userAuth.accessLogs : [];
@@ -12919,6 +14378,11 @@ const AppUI = {
     return rawEntries;
   },
 
+  /**
+   * Phân tích và chuyển đổi dữ liệu `parseAllocationOrderRow` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} entry - Tham số đầu vào `entry`.
+   * @returns {*}
+   */
   parseAllocationOrderRow(entry) {
     const txt = String((entry && entry.fullText) || "");
     const m = txt.match(/Đơn\s+([A-Za-z0-9_-]+)\s*\(([^)]+)\).*?Giữ\s+(\d+)\s*x\s*([A-Za-z0-9_-]+)/i);
@@ -12943,6 +14407,11 @@ const AppUI = {
 
   // Gom đợt tự động các bản ghi 10201 (Thành công) liên tiếp trong <= 2 giây (>= 3 dòng -> 1 dòng tổng hợp)
   // Tuyệt đối không gom các dòng Cảnh báo / Thất bại và không làm đột biến mảng gốc
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `groupUnifiedLogBursts` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} entries - Tham số đầu vào `entries`.
+   * @returns {void}
+   */
   groupUnifiedLogBursts(entries) {
     const result = [];
     let i = 0;
@@ -13007,6 +14476,12 @@ const AppUI = {
     return result;
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `matchesLogsGroupFilter` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} item - Tham số đầu vào `item`.
+   * @param {*} groupKey - Tham số đầu vào `groupKey`.
+   * @returns {boolean}
+   */
   matchesLogsGroupFilter(item, groupKey) {
     const key = String(groupKey || "ALL").toUpperCase();
     if (key === "ALL") return true;
@@ -13023,6 +14498,13 @@ const AppUI = {
     return true;
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `matchesLogQueryFields` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} item - Tham số đầu vào `item`.
+   * @param {*} qLower - Tham số đầu vào `qLower`.
+   * @param {*} includeFullText - Tham số đầu vào `includeFullText`.
+   * @returns {boolean}
+   */
   matchesLogQueryFields(item, qLower, includeFullText = true) {
     if (!qLower) return true;
     return (
@@ -13041,6 +14523,13 @@ const AppUI = {
     );
   },
 
+  /**
+   * Lọc danh sách dữ liệu hiển thị `filterUnifiedLogEntries` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} allRawEntries - Tham số đầu vào `allRawEntries`.
+   * @param {*} query - Tham số đầu vào `query`.
+   * @param {*} groupFilter - Tham số đầu vào `groupFilter`.
+   * @returns {void}
+   */
   filterUnifiedLogEntries(allRawEntries, query, groupFilter = "ALL") {
     const qLower = String(query || "").trim().toLowerCase();
     const grouped = this.groupUnifiedLogBursts(allRawEntries);
@@ -13074,6 +14563,10 @@ const AppUI = {
     return matched;
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncLogsGroupFilterUI` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   syncLogsGroupFilterUI() {
     const bar = document.getElementById("logsGroupFilterBar");
     if (!bar || typeof bar.querySelectorAll !== "function") return;
@@ -13085,6 +14578,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setLogsGroupFilter` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} groupKey - Tham số đầu vào `groupKey`.
+   * @returns {void}
+   */
   setLogsGroupFilter(groupKey) {
     const valid = ["ALL", "ACCESS", "OPS", "ALERT"];
     const next = valid.includes(String(groupKey || "").toUpperCase()) ? String(groupKey).toUpperCase() : "ALL";
@@ -13094,12 +14592,21 @@ const AppUI = {
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeLogsPage` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeLogsPage(delta) {
     const nextPage = (this.unifiedLogsState.page || 1) + Number(delta || 0);
     this.unifiedLogsState.page = Math.max(1, nextPage);
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderLogsCodeLegend` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   renderLogsCodeLegend() {
     const grid = document.getElementById("logsCodeLegendGrid");
     if (!grid) return;
@@ -13144,6 +14651,11 @@ const AppUI = {
     }).join("");
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleLogsCodeLegend` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} forceState - Tham số đầu vào `forceState`.
+   * @returns {void}
+   */
   toggleLogsCodeLegend(forceState) {
     const nextOpen = typeof forceState === "boolean" ? forceState : !this.unifiedLogsState.legendOpen;
     this.unifiedLogsState.legendOpen = nextOpen;
@@ -13160,6 +14672,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleLogsSearchInput` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} val - Tham số đầu vào `val`.
+   * @returns {void}
+   */
   handleLogsSearchInput(val) {
     this.unifiedLogsState.query = String(val || "");
     this.unifiedLogsState.page = 1;
@@ -13168,6 +14685,10 @@ const AppUI = {
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `clearLogsSearch` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   clearLogsSearch() {
     this.unifiedLogsState.query = "";
     this.unifiedLogsState.page = 1;
@@ -13180,6 +14701,11 @@ const AppUI = {
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Chọn phần tử trong danh sách/bộ chọn `selectLogsLegendCode` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} code - Tham số đầu vào `code`.
+   * @returns {void}
+   */
   selectLogsLegendCode(code) {
     const cleanCode = String(code || "").trim();
     this.unifiedLogsState.groupFilter = "ALL";
@@ -13192,6 +14718,11 @@ const AppUI = {
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openUnifiedLogDetail` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} uid - Tham số đầu vào `uid`.
+   * @returns {void}
+   */
   openUnifiedLogDetail(uid) {
     if (!this.isSystemLogAdmin()) return;
     if (!uid) return;
@@ -13199,6 +14730,12 @@ const AppUI = {
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleUnifiedLogRowKeydown` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} event - Tham số đầu vào `event`.
+   * @param {*} uid - Tham số đầu vào `uid`.
+   * @returns {void}
+   */
   handleUnifiedLogRowKeydown(event, uid) {
     if (!event) return;
     if (event.key === "Enter" || event.key === " ") {
@@ -13207,12 +14744,22 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeUnifiedLogDetail` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   closeUnifiedLogDetail() {
     this.unifiedLogsState.activeDetailUid = null;
     // Giữ nguyên trang hiện tại, bộ lọc nhóm và từ khóa đang tìm
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `findRelatedSessionOperations` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @param {*} loginEntry - Tham số đầu vào `loginEntry`.
+   * @param {*} allEntries - Tham số đầu vào `allEntries`.
+   * @returns {*}
+   */
   findRelatedSessionOperations(loginEntry, allEntries) {
     if (!loginEntry || loginEntry.code !== "40101") return [];
     const targetUser = String(loginEntry.actorUsername || "").trim().toLowerCase();
@@ -13234,6 +14781,11 @@ const AppUI = {
       .slice(0, 12);
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `findUnifiedLogByUid` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} uid - Tham số đầu vào `uid`.
+   * @returns {*}
+   */
   findUnifiedLogByUid(uid) {
     const target = String(uid || "");
     if (!target) return null;
@@ -13242,6 +14794,11 @@ const AppUI = {
     return (this.unifiedLogsState.cachedEntries || []).find((e) => e.uid === target) || null;
   },
 
+  /**
+   * Thực hiện xử lý chức năng `copyUnifiedLogDetail` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} uid - Tham số đầu vào `uid`.
+   * @returns {void}
+   */
   copyUnifiedLogDetail(uid) {
     const entry = this.findUnifiedLogByUid(uid);
     if (!entry) return;
@@ -13286,6 +14843,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `fallbackCopyText` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} text - Tham số đầu vào `text`.
+   * @param {*} onDone - Tham số đầu vào `onDone`.
+   * @returns {void}
+   */
   fallbackCopyText(text, onDone) {
     try {
       if (typeof document === "undefined" || !document.body) {
@@ -13309,6 +14872,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderUnifiedLogDetail` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} entry - Tham số đầu vào `entry`.
+   * @param {*} allEntries - Tham số đầu vào `allEntries`.
+   * @returns {void}
+   */
   renderUnifiedLogDetail(entry, allEntries) {
     const detailContainer = document.getElementById("logsDetailContent");
     if (!detailContainer || !entry) return;
@@ -13529,6 +15098,13 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateLogsPaginationUI` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} totalCount - Tham số đầu vào `totalCount`.
+   * @param {*} page - Tham số đầu vào `page`.
+   * @param {*} pageSize - Tham số đầu vào `pageSize`.
+   * @returns {void}
+   */
   updateLogsPaginationUI(totalCount, page, pageSize) {
     const infoEl = document.getElementById("logsPaginationInfo");
     const pageEl = document.getElementById("logsPaginationCurrent");
@@ -13559,6 +15135,10 @@ const AppUI = {
     return { safePage, totalPages };
   },
 
+  /**
+   * Kết xuất màn hình Nhật ký Hệ thống Thống nhất 6 cột hợp nhất từ nhật ký truy cập và nhật ký xử lý đơn hàng (có địa chỉ mạng và phân trang).
+   * @returns {void}
+   */
   renderUnifiedLogs() {
     const tbody = document.getElementById("accessLogsTableBody");
     const listBox = document.getElementById("logsListViewBox");
@@ -13669,6 +15249,10 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderAccessLogsTable` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   renderAccessLogsTable() {
     this.renderUnifiedLogs();
   },
@@ -13692,6 +15276,11 @@ const AppUI = {
   _repPeriodOptSig: "",
   _repInvCatOptSig: "",
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `classifyReportOrder` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @returns {*}
+   */
   classifyReportOrder(ord) {
     const isCancelled = Boolean(
       ord && (ord.status === "CANCELLED" || ord.status === "INVALID" || ord.platformStatus === "CANCELLED")
@@ -13704,6 +15293,10 @@ const AppUI = {
     return { isAllocated, isWaiting, isCancelled, qty, revenue };
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncReportsFilterOptions` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   syncReportsFilterOptions() {
     const allMonths =
       typeof this.getMonthlyHistoricalDataset === "function" ? this.getMonthlyHistoricalDataset() : {};
@@ -13793,6 +15386,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getReportsActiveFilterContext` thuộc phân hệ Báo cáo & In A4.
+   * @returns {*}
+   */
   getReportsActiveFilterContext() {
     this.syncReportsFilterOptions();
 
@@ -13992,23 +15589,40 @@ const AppUI = {
     };
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onReportsFilterChange` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   onReportsFilterChange() {
     this.hideReportsChannelPopover();
     this.hideReportsTrendCrosshair();
     this.renderReportsSummary();
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onReportsInvFilterChange` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   onReportsInvFilterChange() {
     this.reportsInvPage = 1;
     this.renderReportsInventoryTable();
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeReportsInvPage` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeReportsInvPage(delta) {
     const nextPage = (Number(this.reportsInvPage) || 1) + Number(delta || 0);
     this.reportsInvPage = Math.max(1, nextPage);
     this.renderReportsInventoryTable();
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getDefaultReportsCardModes` thuộc phân hệ Báo cáo & In A4.
+   * @returns {*}
+   */
   getDefaultReportsCardModes() {
     return {
       trend: "chart",
@@ -14018,6 +15632,11 @@ const AppUI = {
     };
   },
 
+  /**
+   * Đọc/ghi trạng thái giao diện `loadReportsCardModes` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} forceReload - Tham số đầu vào `forceReload`.
+   * @returns {void}
+   */
   loadReportsCardModes(forceReload = false) {
     if (this._repModesLoaded && !forceReload) {
       return this.reportsCardModes;
@@ -14046,6 +15665,10 @@ const AppUI = {
     return this.reportsCardModes;
   },
 
+  /**
+   * Đọc/ghi trạng thái giao diện `saveReportsCardModes` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   saveReportsCardModes() {
     try {
       if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
@@ -14056,6 +15679,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getReportsPrintModeLabel` thuộc phân hệ Báo cáo & In A4.
+   * @returns {*}
+   */
   getReportsPrintModeLabel() {
     const modes = this.reportsCardModes || this.getDefaultReportsCardModes();
     const vals = ["trend", "channels", "categoryCash", "inventory"].map((k) => (modes[k] === "table" ? "table" : "chart"));
@@ -14064,6 +15691,13 @@ const AppUI = {
     return "Kết hợp biểu đồ & bảng theo tùy chọn";
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setReportsCardMode` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} cardKey - Tham số đầu vào `cardKey`.
+   * @param {*} mode - Tham số đầu vào `mode`.
+   * @param {*} persist - Tham số đầu vào `persist`.
+   * @returns {void}
+   */
   setReportsCardMode(cardKey, mode, persist = true) {
     const validCards = {
       trend: {
@@ -14141,6 +15775,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncReportsCardModesUI` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   syncReportsCardModesUI() {
     const modes = this.loadReportsCardModes();
     this.setReportsCardMode("trend", modes.trend || "chart", false);
@@ -14149,6 +15787,10 @@ const AppUI = {
     this.setReportsCardMode("inventory", modes.inventory || "table", false);
   },
 
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `bindReportsPrintHooks` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   bindReportsPrintHooks() {
     if (this._repPrintHooksBound || typeof window === "undefined" || typeof window.addEventListener !== "function") {
       return;
@@ -14166,6 +15808,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncReportsPrintMetadata` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} precomputedCtx - Tham số đầu vào `precomputedCtx`.
+   * @returns {void}
+   */
   syncReportsPrintMetadata(precomputedCtx) {
     const ctx = precomputedCtx || this._lastReportsContext || this.getReportsActiveFilterContext();
     const nowDt = new Date(Date.now());
@@ -14181,6 +15828,10 @@ const AppUI = {
     setTxt("repPrintModeLabel", this.getReportsPrintModeLabel());
   },
 
+  /**
+   * Thực hiện xử lý chức năng `prepareReportsForPrint` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   prepareReportsForPrint() {
     this.hideReportsChannelPopover();
     this.hideReportsTrendCrosshair();
@@ -14195,12 +15846,20 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `restoreReportsAfterPrint` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   restoreReportsAfterPrint() {
     if (!this.reportsPrintExpandAll) return;
     this.reportsPrintExpandAll = false;
     this.renderReportsInventoryTable();
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `printReportsSummary` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   printReportsSummary() {
     if (!this.guardModuleAction("reports", "in báo cáo đối chiếu")) return;
     this.bindReportsPrintHooks();
@@ -14217,6 +15876,14 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `positionReportsPopover` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} popEl - Tham số đầu vào `popEl`.
+   * @param {*} ev - Tham số đầu vào `ev`.
+   * @param {*} boxW - Tham số đầu vào `boxW`.
+   * @param {*} boxH - Tham số đầu vào `boxH`.
+   * @returns {void}
+   */
   positionReportsPopover(popEl, ev, boxW = 320, boxH = 148) {
     if (!popEl || !ev || !popEl.style) return;
     const vw = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 1280;
@@ -14229,6 +15896,12 @@ const AppUI = {
     popEl.style.top = `${top}px`;
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showReportsChannelPopover` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} chKey - Tham số đầu vào `chKey`.
+   * @param {*} ev - Tham số đầu vào `ev`.
+   * @returns {void}
+   */
   showReportsChannelPopover(chKey, ev) {
     if (typeof window !== "undefined" && Number(window.innerWidth) > 0 && window.innerWidth < 1024) {
       return;
@@ -14279,10 +15952,19 @@ const AppUI = {
     this.positionReportsPopover(popEl, ev, 320, 152);
   },
 
+  /**
+   * Thực hiện xử lý chức năng `moveReportsChannelPopover` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} ev - Tham số đầu vào `ev`.
+   * @returns {void}
+   */
   moveReportsChannelPopover(ev) {
     this.positionReportsPopover(document.getElementById("repChannelHoverPopover"), ev, 320, 152);
   },
 
+  /**
+   * Ẩn thông báo hoặc thành phần giao diện `hideReportsChannelPopover` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   hideReportsChannelPopover() {
     const popEl = document.getElementById("repChannelHoverPopover");
     if (!popEl) return;
@@ -14294,6 +15976,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showReportsTrendCrosshair` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} bucketIdx - Tham số đầu vào `bucketIdx`.
+   * @param {*} ev - Tham số đầu vào `ev`.
+   * @returns {void}
+   */
   showReportsTrendCrosshair(bucketIdx, ev) {
     if (typeof window !== "undefined" && Number(window.innerWidth) > 0 && window.innerWidth < 1024) {
       return;
@@ -14351,10 +16039,19 @@ const AppUI = {
     this.positionReportsPopover(popEl, ev, 316, 146);
   },
 
+  /**
+   * Thực hiện xử lý chức năng `moveReportsTrendCrosshair` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} ev - Tham số đầu vào `ev`.
+   * @returns {void}
+   */
   moveReportsTrendCrosshair(ev) {
     this.positionReportsPopover(document.getElementById("repTrendHoverPopover"), ev, 316, 146);
   },
 
+  /**
+   * Ẩn thông báo hoặc thành phần giao diện `hideReportsTrendCrosshair` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   hideReportsTrendCrosshair() {
     const vLine = document.getElementById("repTrendCrossV");
     const hLine = document.getElementById("repTrendCrossH");
@@ -14370,6 +16067,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `ensureSingleReportsDomStructure` thuộc phân hệ Báo cáo & In A4.
+   * @returns {void}
+   */
   ensureSingleReportsDomStructure() {
     if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
     const reportSections = Array.from(
@@ -14405,6 +16106,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderReportsTickerStrip` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} ctx - Tham số đầu vào `ctx`.
+   * @returns {void}
+   */
   renderReportsTickerStrip(ctx) {
     const setTxt = (id, val) => {
       const el = document.getElementById(id);
@@ -14476,6 +16182,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderReportsTrendCard` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} ctx - Tham số đầu vào `ctx`.
+   * @returns {void}
+   */
   renderReportsTrendCard(ctx) {
     const svgEl = document.getElementById("repTrendChartSvg");
     const tbodyEl = document.getElementById("repTrendTableBody");
@@ -14697,6 +16408,11 @@ const AppUI = {
     svgEl.innerHTML = gridSvg + barsSvg + volSvg + avgSvg + trendLineSvg + frameSvg + xLabelsSvg + crosshairSvg + hitSvg;
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderReportsCategoryCashCard` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} ctx - Tham số đầu vào `ctx`.
+   * @returns {void}
+   */
   renderReportsCategoryCashCard(ctx) {
     const fmtPct = (v) =>
       typeof this.formatRevPercentVi === "function" ? this.formatRevPercentVi(v) : Number(v || 0).toFixed(1).replace(".", ",");
@@ -14911,6 +16627,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderReportsInvRankChart` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} filteredInv - Tham số đầu vào `filteredInv`.
+   * @returns {void}
+   */
   renderReportsInvRankChart(filteredInv) {
     const svgEl = document.getElementById("repInvRankChartSvg");
     const sumEl = document.getElementById("repInvChartSummary");
@@ -14988,6 +16709,10 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Kết xuất màn hình Báo cáo đối soát: dải số liệu, biểu đồ lệch trục, bảng đối soát tồn kho và chuẩn bị bố cục in A4 WYSIWYG.
+   * @returns {void}
+   */
   renderReportsSummary() {
     this.ensureSingleReportsDomStructure();
     this.bindReportsPrintHooks();
@@ -15086,6 +16811,11 @@ const AppUI = {
     this.renderReportsInventoryTable(ctx.inventory);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderReportsCompareCharts` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} precomputedCtx - Tham số đầu vào `precomputedCtx`.
+   * @returns {void}
+   */
   renderReportsCompareCharts(precomputedCtx) {
     const chSvg = document.getElementById("repChannelCompareSvg");
     const bridgeSvg = document.getElementById("repChannelBridgeSvg");
@@ -15230,6 +16960,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderReportsInventoryTable` thuộc phân hệ Báo cáo & In A4.
+   * @param {*} inventoryInput - Tham số đầu vào `inventoryInput`.
+   * @returns {void}
+   */
   renderReportsInventoryTable(inventoryInput) {
     const tbody = document.getElementById("reportsInventoryTableBody");
     if (!tbody) return;
@@ -15381,10 +17116,19 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderLogs` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   renderLogs() {
     this.renderUnifiedLogs();
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openOrderAuditModal` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   openOrderAuditModal(orderId) {
     const ord = window.omsEngine.orders.find((o) => o.orderId === orderId);
     if (!ord) return;
@@ -15531,6 +17275,10 @@ const AppUI = {
     modal.classList.add("open");
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeModal` thuộc phân hệ Xác thực Bảo mật & Khung giao diện.
+   * @returns {void}
+   */
   closeModal() {
     const modal = document.getElementById("orderAuditModal");
     if (modal) modal.classList.remove("open");
@@ -15539,6 +17287,10 @@ const AppUI = {
   // ============================================================================
   // HỘP THOẠI QUÉT MÃ QR TRỰC TIẾP BẰNG MÁY ẢNH / ẢNH TẢI LÊN / ĐẦU ĐỌC NHANH
   // ============================================================================
+  /**
+   * Mở hộp thoại máy ảnh quét mã QR trực tiếp (BarcodeDetector / MediaDevices) để tra cứu đơn hàng, lô hàng và vận đơn.
+   * @returns {void}
+   */
   openQrCameraModal() {
     const modal = document.getElementById("qrCameraScannerModal");
     if (!modal) return;
@@ -15560,6 +17312,10 @@ const AppUI = {
     this.startQrCameraStream();
   },
 
+  /**
+   * Điều khiển vòng đời tác vụ chạy nền `stopQrCameraStream` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   stopQrCameraStream() {
     const st = this.qrScannerState;
     if (st.rafId && typeof cancelAnimationFrame === "function") {
@@ -15589,6 +17345,10 @@ const AppUI = {
     if (reticleEl) reticleEl.classList.add("hidden");
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeQrCameraModal` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   closeQrCameraModal() {
     this.qrScannerState.isOpen = false;
     this.qrScannerState.isPaused = false;
@@ -15597,6 +17357,13 @@ const AppUI = {
     if (modal) modal.classList.remove("open");
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateQrCameraStatus` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} statusText - Tham số đầu vào `statusText`.
+   * @param {*} tone - Tham số đầu vào `tone`.
+   * @param {*} overlayMsg - Tham số đầu vào `overlayMsg`.
+   * @returns {void}
+   */
   updateQrCameraStatus(statusText, tone = "idle", overlayMsg = "") {
     const textEl = document.getElementById("qrCameraStatusText");
     const dotEl = document.getElementById("qrCameraStatusDot");
@@ -15619,6 +17386,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateQrPauseButtonIcon` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   updateQrPauseButtonIcon() {
     const pauseBtn = document.getElementById("btnQrTogglePause");
     if (!pauseBtn) return;
@@ -15630,6 +17401,11 @@ const AppUI = {
       : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
   },
 
+  /**
+   * Điều khiển vòng đời tác vụ chạy nền `startQrCameraStream` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} preferredDeviceId - Tham số đầu vào `preferredDeviceId`.
+   * @returns {Promise<*>}
+   */
   async startQrCameraStream(preferredDeviceId) {
     this.stopQrCameraStream();
     const pauseBtn = document.getElementById("btnQrTogglePause");
@@ -15750,6 +17526,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `scanQrCameraFrame` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   scanQrCameraFrame() {
     const st = this.qrScannerState;
     if (!st.isOpen || st.isPaused || !st.stream || !st.detector) return;
@@ -15784,6 +17564,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleQrCameraPause` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   toggleQrCameraPause() {
     const st = this.qrScannerState;
     if (!st.isOpen || !st.stream) return;
@@ -15816,6 +17600,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `switchQrCameraFacing` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   switchQrCameraFacing() {
     const st = this.qrScannerState;
     if (!st.isOpen) return;
@@ -15829,6 +17617,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleQrImageFileSelected` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} inputEl - Tham số đầu vào `inputEl`.
+   * @returns {Promise<*>}
+   */
   async handleQrImageFileSelected(inputEl) {
     const file = inputEl && inputEl.files && inputEl.files[0] ? inputEl.files[0] : null;
     if (inputEl) inputEl.value = "";
@@ -15863,6 +17656,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực hiện xử lý chức năng `lookupQrManualInput` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @returns {void}
+   */
   lookupQrManualInput() {
     const inputEl = document.getElementById("qrManualInput");
     const rawText = inputEl ? String(inputEl.value || "").trim() : "";
@@ -15876,6 +17673,11 @@ const AppUI = {
     this.processDecodedQrText(rawText, "nhập nhanh");
   },
 
+  /**
+   * Phân tích và chuyển đổi dữ liệu `parseQrPayloadTokens` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} rawText - Tham số đầu vào `rawText`.
+   * @returns {*}
+   */
   parseQrPayloadTokens(rawText) {
     const raw = String(rawText || "").trim();
     const tokens = { raw, trackingCode: "", orderId: "", sku: "", batchCode: "" };
@@ -15894,6 +17696,12 @@ const AppUI = {
     return tokens;
   },
 
+  /**
+   * Thực hiện xử lý chức năng `processDecodedQrText` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} rawText - Tham số đầu vào `rawText`.
+   * @param {*} sourceLabel - Tham số đầu vào `sourceLabel`.
+   * @returns {void}
+   */
   processDecodedQrText(rawText, sourceLabel = "quét mã") {
     const resultEl = document.getElementById("qrScanResultBox");
     if (!resultEl || !window.omsEngine) return;
@@ -16111,17 +17919,32 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openOrderFromQrScanner` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   openOrderFromQrScanner(orderId) {
     this.closeQrCameraModal();
     this.openOrderAuditModal(orderId);
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openWaybillFromQrScanner` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   openWaybillFromQrScanner(orderId) {
     if (!this.guardModuleAction("qr_api", "tạo phiếu vận đơn từ mã quét QR")) return;
     this.closeQrCameraModal();
     this.openWaybillForOrder(orderId);
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openSkuInInventoryFromQr` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @returns {void}
+   */
   openSkuInInventoryFromQr(sku) {
     this.closeQrCameraModal();
     this.switchSidebarTab("inventory");
@@ -16143,6 +17966,11 @@ const AppUI = {
   // ============================================================================
   // PHÂN HỆ VẬN CHUYỂN ĐƠN HÀNG & THEO DÕI HÀNH TRÌNH GOOGLE MAPS
   // ============================================================================
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setWaybillCarrierSelectValue` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} carrierName - Tham số đầu vào `carrierName`.
+   * @returns {void}
+   */
   setWaybillCarrierSelectValue(carrierName) {
     const sel = document.getElementById("wbCarrier");
     if (!sel || !carrierName) return;
@@ -16174,6 +18002,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncShipmentsFromEngine` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @returns {void}
+   */
   syncShipmentsFromEngine() {
     if (window.omsEngine && Array.isArray(window.omsEngine.shipments)) {
       this.shipments = window.omsEngine.shipments;
@@ -16186,6 +18018,11 @@ const AppUI = {
     return this.shipments;
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolveOrderCarrier` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @returns {*}
+   */
   resolveOrderCarrier(ord) {
     const list = this.syncShipmentsFromEngine();
     if (window.omsEngine && typeof window.omsEngine.resolveOrderCarrier === "function") {
@@ -16196,6 +18033,10 @@ const AppUI = {
     return ch === "POS" ? "Tại quầy" : "Chưa gán ĐVVC";
   },
 
+  /**
+   * Thực hiện xử lý chức năng `initShipping` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @returns {void}
+   */
   initShipping() {
     this.syncShipmentsFromEngine();
     this.shippingCarrierFilter = "ALL";
@@ -16206,6 +18047,11 @@ const AppUI = {
     this.shippingPageSize = 10;
   },
 
+  /**
+   * Lọc danh sách dữ liệu hiển thị `filterShippingByCard` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} cardKey - Tham số đầu vào `cardKey`.
+   * @returns {void}
+   */
   filterShippingByCard(cardKey) {
     const map = {
       PENDING: "PENDING_PICKUP",
@@ -16218,6 +18064,11 @@ const AppUI = {
     this.setShippingStatusFilter(nextStatus);
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setShippingStatusFilter` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} statusCode - Tham số đầu vào `statusCode`.
+   * @returns {void}
+   */
   setShippingStatusFilter(statusCode) {
     this.shippingStatusFilter = String(statusCode || "ALL").trim().toUpperCase();
     this.currentShippingPage = 1;
@@ -16226,12 +18077,21 @@ const AppUI = {
     this.renderShippingTab();
   },
 
+  /**
+   * Chuyển trang hoặc thay đổi bộ lọc `changeShippingPage` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} delta - Tham số đầu vào `delta`.
+   * @returns {void}
+   */
   changeShippingPage(delta) {
     const next = (Number(this.currentShippingPage) || 1) + Number(delta || 0);
     this.currentShippingPage = Math.max(1, next);
     this.renderShippingTab();
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onShippingFilterChange` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @returns {void}
+   */
   onShippingFilterChange() {
     const carrierEl = document.getElementById("shippingCarrierFilter");
     const statusEl = document.getElementById("shippingStatusFilter");
@@ -16243,6 +18103,11 @@ const AppUI = {
     this.renderShippingTab();
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getShortCarrierLabel` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} rawCarrier - Tham số đầu vào `rawCarrier`.
+   * @returns {*}
+   */
   getShortCarrierLabel(rawCarrier) {
     const raw = String(rawCarrier || "").trim();
     if (!raw) return "Chưa gán ĐVVC";
@@ -16256,6 +18121,11 @@ const AppUI = {
     return raw.replace(/\s*\([^)]*\)\s*/g, " ").trim() || raw;
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatCourierDisplayName` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} rawName - Tham số đầu vào `rawName`.
+   * @returns {*}
+   */
   formatCourierDisplayName(rawName) {
     const base = String(rawName || "").split("(")[0].trim();
     if (!base) return "Bưu tá giao nhận";
@@ -16263,6 +18133,12 @@ const AppUI = {
     return `Bưu tá ${base}`;
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatShippingDateTimeParts` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} handoverStr - Tham số đầu vào `handoverStr`.
+   * @param {*} lastUpdateStr - Tham số đầu vào `lastUpdateStr`.
+   * @returns {*}
+   */
   formatShippingDateTimeParts(handoverStr, lastUpdateStr) {
     const rawH = String(handoverStr || "").trim();
     const rawU = String(lastUpdateStr || "").trim();
@@ -16312,6 +18188,10 @@ const AppUI = {
     };
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getFilteredShippingList` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @returns {*}
+   */
   getFilteredShippingList() {
     const baseList =
       typeof this.getValidShipmentsUpToNow === "function"
@@ -16351,6 +18231,10 @@ const AppUI = {
     return { allList: sortedAll, list: filtered };
   },
 
+  /**
+   * Kết xuất màn hình Vận chuyển đơn hàng 7 cột kèm 4 thẻ trạng thái giao nhận và bộ lọc ĐVVC.
+   * @returns {void}
+   */
   renderShippingTab() {
     const { allList, list: filtered } = this.getFilteredShippingList();
 
@@ -16554,6 +18438,11 @@ const AppUI = {
   },
 
   // Trích tên bưu cục lưu tạm từ mốc lịch sử gần nhất cho vận đơn giao thất bại (0 từ IT cấm)
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `extractPostOfficeLabel` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} shipment - Tham số đầu vào `shipment`.
+   * @returns {*}
+   */
   extractPostOfficeLabel(shipment) {
     if (!shipment) return "Bưu cục phát · Lưu tạm";
     const timeline = Array.isArray(shipment.timeline) ? shipment.timeline : [];
@@ -16573,6 +18462,11 @@ const AppUI = {
     return `Bưu cục ${shortCarrier} · Lưu tạm`;
   },
 
+  /**
+   * Mở hộp thoại Hành trình giao nhận trực quan 4 trạng thái và tạo liên kết External Google Maps Directions URL (https://www.google.com/maps/dir/?api=1).
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @returns {void}
+   */
   openShippingMapModal(trackingCode) {
     const s = (this.syncShipmentsFromEngine() || []).find((item) => item.trackingCode === trackingCode);
     if (!s) return;
@@ -16594,6 +18488,7 @@ const AppUI = {
 
     const originAddr = "186 An Dương Vương, Phường Bình Phú, TP.HCM";
     const destAddr = s.receiver?.address || "";
+    // [EXTERNAL API] Google Maps Directions URL (Deep Link công khai miễn phí) — Mở tuyến đường thực tế từ Kho đến người nhận
     const gmapsDirUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(originAddr)}&destination=${encodeURIComponent(destAddr)}`;
 
     const defaultProgress =
@@ -16863,6 +18758,13 @@ const AppUI = {
     modal.classList.add("open");
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleChangeShipmentStatus` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @param {*} nextStatus - Tham số đầu vào `nextStatus`.
+   * @param {*} reopenModal - Tham số đầu vào `reopenModal`.
+   * @returns {void}
+   */
   handleChangeShipmentStatus(trackingCode, nextStatus, reopenModal = false) {
     if (!this.guardModuleAction("shipping", "cập nhật trạng thái giao nhận vận đơn")) return;
     if (!window.omsEngine || typeof window.omsEngine.updateShipmentStatus !== "function") return;
@@ -16896,6 +18798,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Đóng hộp thoại / ngăn hiển thị `closeShippingMapModal` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @returns {void}
+   */
   closeShippingMapModal() {
     const modal = document.getElementById("shippingMapModal");
     if (modal) modal.classList.remove("open");
@@ -16904,6 +18810,10 @@ const AppUI = {
   // ============================================================================
   // KẾT NỐI & ĐỒNG BỘ SỔ DỮ LIỆU GOOGLE SHEETS (6 TRANG TÍNH)
   // ============================================================================
+  /**
+   * Đăng ký sự kiện hoặc đảm bảo khởi tạo DOM `ensureFlatSettingsStyles` thuộc bộ điều khiển giao diện AppUI.
+   * @returns {void}
+   */
   ensureFlatSettingsStyles() {
     if (document.getElementById("odomsFlatSettingsStyle")) return;
     const styleEl = document.createElement("style");
@@ -16928,6 +18838,10 @@ const AppUI = {
     document.head.appendChild(styleEl);
   },
 
+  /**
+   * Khởi tạo bảng điều khiển Đồng bộ Google Sheets & Chế độ thử nghiệm, gắn chốt chặn chống đẩy ngược trước khi PULL_ALL hoàn tất.
+   * @returns {void}
+   */
   initCloudSyncPanel() {
     this.ensureFlatSettingsStyles();
 
@@ -16982,6 +18896,10 @@ const AppUI = {
     this.updateSandboxModeUI();
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateSandboxModeUI` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   updateSandboxModeUI() {
     if (typeof document === "undefined") return;
     const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
@@ -17032,6 +18950,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleCloudUrlDrawer` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @param {*} forceOpen - Tham số đầu vào `forceOpen`.
+   * @returns {void}
+   */
   toggleCloudUrlDrawer(forceOpen) {
     if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("cloudUrl")) {
       alert("Chỉ Quản trị hệ thống mới được chỉnh sửa liên kết kết nối Google Sheets.");
@@ -17060,6 +18983,10 @@ const AppUI = {
     return nextOpen;
   },
 
+  /**
+   * Ẩn thông báo hoặc thành phần giao diện `hideCloudFeedback` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   hideCloudFeedback() {
     const msgEl = document.getElementById("cloudSyncFeedbackMsg");
     if (!msgEl) return;
@@ -17068,6 +18995,10 @@ const AppUI = {
     msgEl.innerHTML = "";
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderSandboxUnsyncedBanner` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   renderSandboxUnsyncedBanner() {
     const bannerEl = document.getElementById("sandboxUnsyncedBanner");
     const countEl = document.getElementById("sandboxUnsyncedCount");
@@ -17092,6 +19023,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleSandboxUnsyncedBanner` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @param {*} forceExpanded - Tham số đầu vào `forceExpanded`.
+   * @returns {void}
+   */
   toggleSandboxUnsyncedBanner(forceExpanded) {
     if (!this.sandboxUnsyncedBannerState || !this.sandboxUnsyncedBannerState.visible) return;
     const nextExpanded =
@@ -17100,11 +19036,19 @@ const AppUI = {
     this.renderSandboxUnsyncedBanner();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `dismissSandboxUnsyncedBanner` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   dismissSandboxUnsyncedBanner() {
     this.sandboxUnsyncedBannerState = { visible: false, expanded: false, changeCount: 0, summary: "" };
     this.renderSandboxUnsyncedBanner();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handlePushSandboxUnsyncedChanges` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {Promise<*>}
+   */
   async handlePushSandboxUnsyncedChanges() {
     if (!window.cloudSync || window.cloudSync.isSandboxMode) return { success: false };
     const pushBtn = document.getElementById("btnPushSandboxUnsynced");
@@ -17123,6 +19067,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Bật/tắt Chế độ thử nghiệm (Sandbox), tự đối chiếu dấu vân tay dữ liệu với Google Sheets và hiển thị thanh thông báo thay đổi chưa đồng bộ.
+   * @param {*} enabled - Tham số đầu vào `enabled`.
+   * @returns {void}
+   */
   handleToggleSandboxMode(enabled) {
     if (!window.cloudSync || typeof window.cloudSync.setSandboxMode !== "function") return null;
     const nextState = Boolean(enabled);
@@ -17181,6 +19130,10 @@ const AppUI = {
     return result;
   },
 
+  /**
+   * Đặt lại trạng thái dữ liệu/biểu mẫu về mặc định `resetSessionUndoState` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   resetSessionUndoState() {
     if (window.omsEngine && typeof window.omsEngine.clearReversibleAction === "function") {
       window.omsEngine.clearReversibleAction();
@@ -17199,6 +19152,11 @@ const AppUI = {
     this.updateUndoActionBarUI();
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isUndoActorMatchingCurrentUser` thuộc phân hệ Quản trị Nhân sự & Phân quyền RBAC.
+   * @param {*} meta - Tham số đầu vào `meta`.
+   * @returns {boolean}
+   */
   isUndoActorMatchingCurrentUser(meta) {
     const curUser = window.userAuth && window.userAuth.currentUser;
     if (!curUser) return true;
@@ -17213,6 +19171,11 @@ const AppUI = {
     return false;
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onActionDiffRecorded` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @param {*} record - Tham số đầu vào `record`.
+   * @returns {void}
+   */
   onActionDiffRecorded(record) {
     if (!record) return;
     const targetModKey = this.normalizePermModKey(record.moduleKey || this.currentMenuTab);
@@ -17227,6 +19190,10 @@ const AppUI = {
     this.updateUndoActionBarUI();
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateUndoActionBarUI` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   updateUndoActionBarUI() {
     if (typeof document === "undefined") return;
     const barEl = document.getElementById("actionDiffUndoBar");
@@ -17301,6 +19268,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Thực thi hoàn tác 1 bước thao tác nghiệp vụ gần nhất và phát đúng 1 nhịp đồng bộ cập nhật giao diện.
+   * @returns {void}
+   */
   handleUndoLastAction() {
     if (!window.omsEngine || typeof window.omsEngine.undoLastAction !== "function") return;
     const rec = window.omsEngine.lastActionUndoRecord;
@@ -17347,6 +19318,10 @@ const AppUI = {
     this.updateUndoActionBarUI();
   },
 
+  /**
+   * Thực hiện xử lý chức năng `dismissActionDiffBar` thuộc phân hệ Nhật ký Hệ thống & Hoàn tác 1 bước.
+   * @returns {void}
+   */
   dismissActionDiffBar() {
     this.actionDiffBarState = {
       mode: "NONE",
@@ -17359,6 +19334,11 @@ const AppUI = {
     this.updateUndoActionBarUI();
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatSettingsSyncTimestamp` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} rawTime - Tham số đầu vào `rawTime`.
+   * @returns {*}
+   */
   formatSettingsSyncTimestamp(rawTime) {
     const raw = String(rawTime || "").trim();
     if (!raw || /chưa đồng bộ/i.test(raw)) {
@@ -17385,6 +19365,10 @@ const AppUI = {
     return `Cập nhật: ${raw.replace(/\s*\([^)]*\)\s*/g, "").trim() || "Chưa đồng bộ"}`;
   },
 
+  /**
+   * Cập nhật trạng thái và giao diện `updateCloudSyncStatusUI` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {void}
+   */
   updateCloudSyncStatusUI() {
     if (typeof document === "undefined" || !window.cloudSync) return;
     const badgeEl = document.getElementById("cloudSyncStatusBadge");
@@ -17429,6 +19413,14 @@ const AppUI = {
     }
   },
 
+  /**
+   * Hiển thị thông báo hoặc thành phần giao diện `showCloudFeedback` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @param {*} message - Tham số đầu vào `message`.
+   * @param {*} isSuccess - Tham số đầu vào `isSuccess`.
+   * @param {*} includeQuickPull - Tham số đầu vào `includeQuickPull`.
+   * @param {*} isWarning - Tham số đầu vào `isWarning`.
+   * @returns {void}
+   */
   showCloudFeedback(message, isSuccess = true, includeQuickPull = false, isWarning = false) {
     const msgEl = document.getElementById("cloudSyncFeedbackMsg");
     if (!msgEl) return;
@@ -17451,6 +19443,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleSaveCloudConfig` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @param {*} silent - Tham số đầu vào `silent`.
+   * @returns {void}
+   */
   handleSaveCloudConfig(silent = false) {
     if (!window.cloudSync) return;
     if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("cloudUrl")) {
@@ -17477,6 +19474,10 @@ const AppUI = {
     }
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleManualCloudPush` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {Promise<*>}
+   */
   async handleManualCloudPush() {
     if (!window.cloudSync) return;
     if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("sync")) {
@@ -17515,6 +19516,10 @@ const AppUI = {
     this.renderLogs();
   },
 
+  /**
+   * Xử lý sự kiện tương tác người dùng `handleManualCloudPull` thuộc phân hệ Đồng bộ Google Sheets & Chế độ thử nghiệm.
+   * @returns {Promise<*>}
+   */
   async handleManualCloudPull() {
     if (!window.cloudSync) return;
     if (window.userAuth && window.userAuth.currentUser && !this.canAccessSettingsSub("sync")) {
@@ -17542,6 +19547,11 @@ const AppUI = {
   },
 
   // In phiếu vận đơn A6 trực tiếp 1 chạm từ tab Vận chuyển đơn (đủ thông tin sản phẩm từ đơn gốc, không chuyển tab, không ghi đè biểu mẫu qr_api)
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openWaybillFromShipping` thuộc phân hệ Vận đơn & In nhiệt A6 / Quét QR.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @returns {void}
+   */
   openWaybillFromShipping(trackingCode) {
     if (!this.canActModule("shipping") && !this.canActModule("qr_api")) {
       this.guardModuleAction("shipping", "in phiếu vận đơn A6");
@@ -17609,6 +19619,11 @@ const AppUI = {
   dashUrgentPageSize: 10,
   dashSelectedOrderIds: new Set(),
 
+  /**
+   * Phân tích và chuyển đổi dữ liệu `parseVnDateTimeMs` thuộc bộ điều khiển giao diện AppUI.
+   * @param {*} rawStr - Tham số đầu vào `rawStr`.
+   * @returns {*}
+   */
   parseVnDateTimeMs(rawStr) {
     const str = String(rawStr || "").trim();
     if (!str) return null;
@@ -17645,6 +19660,11 @@ const AppUI = {
     return isNaN(parsed.getTime()) ? null : parsed.getTime();
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getOrderTimestampMs` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @returns {*}
+   */
   getOrderTimestampMs(ord) {
     if (!ord) return 0;
     const direct = Number(ord.timestampMs);
@@ -17653,12 +19673,22 @@ const AppUI = {
     return parsed !== null ? parsed : 0;
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getShipmentTimestampMs` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} sh - Tham số đầu vào `sh`.
+   * @returns {*}
+   */
   getShipmentTimestampMs(sh) {
     if (!sh) return null;
     const ts = this.parseVnDateTimeMs(sh.handoverTime || sh.lastUpdateTime || "");
     return ts !== null ? ts : null;
   },
 
+  /**
+   * Tính lại tồn kho khả dụng hiệu lực ở tầng hiển thị tương ứng với các đơn hàng đến thời điểm hiện tại.
+   * @param {*} inventoryInput - Tham số đầu vào `inventoryInput`.
+   * @returns {Array<Object>}
+   */
   getEffectiveInventoryAtNow(inventoryInput) {
     const inventory = Array.isArray(inventoryInput)
       ? inventoryInput
@@ -17720,6 +19750,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getSkuAvailableStock` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} item - Tham số đầu vào `item`.
+   * @returns {*}
+   */
   getSkuAvailableStock(item) {
     if (!item) return 0;
     if (item.effectiveAvailableStock !== undefined && item.effectiveAvailableStock !== null) {
@@ -17733,6 +19768,11 @@ const AppUI = {
     return Math.max(0, physical - reserved);
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getLowStockInventoryItems` thuộc phân hệ Quản lý Kho & Lô hàng FEFO.
+   * @param {*} inventoryInput - Tham số đầu vào `inventoryInput`.
+   * @returns {*}
+   */
   getLowStockInventoryItems(inventoryInput) {
     const effInv = this.getEffectiveInventoryAtNow(inventoryInput);
     return effInv
@@ -17744,6 +19784,10 @@ const AppUI = {
       });
   },
 
+  /**
+   * Lọc danh sách đơn hàng tầng hiển thị khóa mốc thời gian thực <= Date.now() (không thay đổi dữ liệu gốc).
+   * @returns {Array<Object>}
+   */
   getValidOrdersUpToNow() {
     const allOrders = window.omsEngine && Array.isArray(window.omsEngine.orders) ? window.omsEngine.orders : [];
     const nowMs = Date.now();
@@ -17753,6 +19797,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Lọc danh sách vận đơn tầng hiển thị khóa mốc thời gian thực <= Date.now().
+   * @param {*} allowedOrders - Tham số đầu vào `allowedOrders`.
+   * @returns {Array<Object>}
+   */
   getValidShipmentsUpToNow(allowedOrders = null) {
     const allShipments = this.syncShipmentsFromEngine();
     const nowMs = Date.now();
@@ -17772,6 +19821,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getUnfinishedValidShipmentsCount` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} allowedOrders - Tham số đầu vào `allowedOrders`.
+   * @returns {*}
+   */
   getUnfinishedValidShipmentsCount(allowedOrders = null) {
     const validShipments = this.getValidShipmentsUpToNow(allowedOrders);
     return validShipments.filter(
@@ -17779,6 +19833,11 @@ const AppUI = {
     ).length;
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getShipmentByOrderMap` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} shipmentsList - Tham số đầu vào `shipmentsList`.
+   * @returns {*}
+   */
   getShipmentByOrderMap(shipmentsList) {
     const map = new Map();
     (Array.isArray(shipmentsList) ? shipmentsList : []).forEach((s) => {
@@ -17789,6 +19848,12 @@ const AppUI = {
     return map;
   },
 
+  /**
+   * Xác định giá trị nghiệp vụ `resolveOrderDisplayStatus` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @param {*} matchedShipment - Tham số đầu vào `matchedShipment`.
+   * @returns {*}
+   */
   resolveOrderDisplayStatus(ord, matchedShipment) {
     if (!ord) {
       return { code: "UNKNOWN", label: "Không xác định", badgeClass: "st-BACKORDER", flatTone: "is-warning" };
@@ -17820,6 +19885,12 @@ const AppUI = {
     return { code: "ALLOCATED_READY", label: "Đã giữ hàng", badgeClass: "st-ALLOCATED", flatTone: "is-success" };
   },
 
+  /**
+   * Tính toán và phân loại dữ liệu nghiệp vụ `classifyDashOrderBucket` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @param {*} matchedShipment - Tham số đầu vào `matchedShipment`.
+   * @returns {*}
+   */
   classifyDashOrderBucket(ord, matchedShipment) {
     // Phân nhóm loại trừ lẫn nhau 100% -> KPI2 + KPI3 + KPI4 + KPI5(Hủy+Lỗi giao) === KPI1
     if (ord.status === "CANCELLED" || ord.status === "INVALID" || ord.platformStatus === "CANCELLED") {
@@ -17844,6 +19915,12 @@ const AppUI = {
     return { group: "COMPLETED", sub: matchedShipment && matchedShipment.status === "DELIVERED" ? "DELIVERED" : "ALLOCATED" };
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getUrgentPriority` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @param {*} matchedShipment - Tham số đầu vào `matchedShipment`.
+   * @returns {*}
+   */
   getUrgentPriority(ord, matchedShipment) {
     const st = this.resolveOrderDisplayStatus(ord, matchedShipment).code;
     if (st === "BACKORDER") return 1;
@@ -17854,10 +19931,20 @@ const AppUI = {
     return 99;
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `isUrgentOrder` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @param {*} matchedShipment - Tham số đầu vào `matchedShipment`.
+   * @returns {boolean}
+   */
   isUrgentOrder(ord, matchedShipment) {
     return this.getUrgentPriority(ord, matchedShipment) <= 5;
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getFilteredDashOrders` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {*}
+   */
   getFilteredDashOrders() {
     const allOrders = window.omsEngine && Array.isArray(window.omsEngine.orders) ? window.omsEngine.orders : [];
     const branchEl = document.getElementById("dashBranchFilter");
@@ -17893,6 +19980,10 @@ const AppUI = {
     });
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncDashDateFilterLabels` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {void}
+   */
   syncDashDateFilterLabels() {
     const dateEl = document.getElementById("dashDateFilter");
     if (!dateEl || !dateEl.options) return;
@@ -17908,6 +19999,11 @@ const AppUI = {
     });
   },
 
+  /**
+   * Định dạng dữ liệu hiển thị chuẩn tiếng Việt `formatDashOrderDateParts` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} rawTime - Tham số đầu vào `rawTime`.
+   * @returns {*}
+   */
   formatDashOrderDateParts(rawTime) {
     const raw = String(rawTime || "").trim();
     if (!raw) return { compact: "—", full: "—" };
@@ -17946,6 +20042,10 @@ const AppUI = {
     return { compact: raw, full: raw };
   },
 
+  /**
+   * Kết xuất toàn bộ màn hình Tổng quan: 7 thẻ KPI, biểu đồ xu hướng 6 tháng, biểu đồ cột chồng 5 kênh, cảnh báo tồn kho và bảng đơn cần xử lý.
+   * @returns {void}
+   */
   renderDashboardP2() {
     this.syncDashDateFilterLabels();
     this.syncShipmentsFromEngine();
@@ -17995,6 +20095,13 @@ const AppUI = {
     this.renderUrgentOrdersTable(orders, validShipments);
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderDash7KpiStrip` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orders - Tham số đầu vào `orders`.
+   * @param {*} effectiveInventory - Tham số đầu vào `effectiveInventory`.
+   * @param {*} validShipments - Tham số đầu vào `validShipments`.
+   * @returns {void}
+   */
   renderDash7KpiStrip(orders, effectiveInventory, validShipments) {
     const shipmentsList = Array.isArray(validShipments) ? validShipments : this.getValidShipmentsUpToNow(orders);
     const shMap = this.getShipmentByOrderMap(shipmentsList);
@@ -18100,6 +20207,11 @@ const AppUI = {
     );
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderComboTrendChart` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orders - Tham số đầu vào `orders`.
+   * @returns {void}
+   */
   renderComboTrendChart(orders) {
     const svg = document.getElementById("dashComboTrendSvg");
     if (!svg) return;
@@ -18294,6 +20406,11 @@ const AppUI = {
     `;
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderChannelStackedBar` thuộc phân hệ Tiếp nhận & Gom đơn Đa kênh.
+   * @param {*} orders - Tham số đầu vào `orders`.
+   * @returns {void}
+   */
   renderChannelStackedBar(orders) {
     const container = document.getElementById("dash5ChannelStackedChart");
     if (!container) return;
@@ -18348,6 +20465,11 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Lọc danh sách dữ liệu hiển thị `filterDashUrgentByChannel` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} channelKey - Tham số đầu vào `channelKey`.
+   * @returns {void}
+   */
   filterDashUrgentByChannel(channelKey) {
     const chSel = document.getElementById("dashFilterChannel");
     const stSel = document.getElementById("dashFilterStatus");
@@ -18368,6 +20490,11 @@ const AppUI = {
     this.renderDashboardP2();
   },
 
+  /**
+   * Mở hộp thoại / ngăn hiển thị `openShippingTabFiltered` thuộc phân hệ Vận chuyển & Hành trình giao nhận.
+   * @param {*} statusCode - Tham số đầu vào `statusCode`.
+   * @returns {void}
+   */
   openShippingTabFiltered(statusCode) {
     this.shippingStatusFilter = statusCode || "ALL";
     this.currentShippingPage = 1;
@@ -18376,6 +20503,13 @@ const AppUI = {
     this.switchSidebarTab("shipping");
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderUrgentAlertsAndReturns` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orders - Tham số đầu vào `orders`.
+   * @param {*} effectiveInventory - Tham số đầu vào `effectiveInventory`.
+   * @param {*} validShipments - Tham số đầu vào `validShipments`.
+   * @returns {void}
+   */
   renderUrgentAlertsAndReturns(orders, effectiveInventory, validShipments) {
     const alertsBox = document.getElementById("dashUrgentAlertsBox");
     const returnBox = document.getElementById("dashReturnCancelStatsBox");
@@ -18458,6 +20592,12 @@ const AppUI = {
     }
   },
 
+  /**
+   * Truy xuất và tính toán dữ liệu `getUrgentOrdersFilteredList` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} ordersInput - Tham số đầu vào `ordersInput`.
+   * @param {*} shipmentsInput - Tham số đầu vào `shipmentsInput`.
+   * @returns {*}
+   */
   getUrgentOrdersFilteredList(ordersInput, shipmentsInput) {
     const baseOrders = Array.isArray(ordersInput) ? [...ordersInput] : [...this.getFilteredDashOrders()];
     const validShipments = Array.isArray(shipmentsInput) ? shipmentsInput : this.getValidShipmentsUpToNow(baseOrders);
@@ -18512,6 +20652,11 @@ const AppUI = {
     return { filtered, baseOrders, shMap };
   },
 
+  /**
+   * Đồng bộ trạng thái hiển thị `syncDashSelectAllCheckbox` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} visibleItems - Tham số đầu vào `visibleItems`.
+   * @returns {void}
+   */
   syncDashSelectAllCheckbox(visibleItems) {
     const selectAllEl = document.getElementById("dashSelectAllUrgent");
     if (!selectAllEl) return;
@@ -18526,6 +20671,12 @@ const AppUI = {
     selectAllEl.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < list.length;
   },
 
+  /**
+   * Kết xuất thành phần giao diện `renderUrgentOrdersTable` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} ordersInput - Tham số đầu vào `ordersInput`.
+   * @param {*} shipmentsInput - Tham số đầu vào `shipmentsInput`.
+   * @returns {void}
+   */
   renderUrgentOrdersTable(ordersInput, shipmentsInput) {
     const tbody = document.getElementById("dashUrgentOrdersBody");
     if (!tbody) return;
@@ -18665,6 +20816,10 @@ const AppUI = {
       .join("");
   },
 
+  /**
+   * Xử lý sự kiện thay đổi trên giao diện `onDashUrgentFilterChange` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {void}
+   */
   onDashUrgentFilterChange() {
     this.dashUrgentPage = 1;
     const statusVal = document.getElementById("dashFilterStatus")?.value || "URGENT";
@@ -18674,6 +20829,11 @@ const AppUI = {
     this.renderUrgentOrdersTable();
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setDashUrgentQuickMode` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} mode - Tham số đầu vào `mode`.
+   * @returns {void}
+   */
   setDashUrgentQuickMode(mode) {
     const sel = document.getElementById("dashFilterStatus");
     if (sel) sel.value = mode;
@@ -18682,11 +20842,20 @@ const AppUI = {
     this.renderUrgentOrdersTable();
   },
 
+  /**
+   * Thiết lập giá trị trạng thái bộ lọc/cấu hình `setDashUrgentPage` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} pageNum - Tham số đầu vào `pageNum`.
+   * @returns {void}
+   */
   setDashUrgentPage(pageNum) {
     this.dashUrgentPage = Math.max(1, Number(pageNum) || 1);
     this.renderUrgentOrdersTable();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleDashAdvancedFilter` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {void}
+   */
   toggleDashAdvancedFilter() {
     const bar = document.getElementById("dashAdvancedFilterBar");
     const btn = document.getElementById("btnDashAdvFilterToggle");
@@ -18696,6 +20865,11 @@ const AppUI = {
     }
   },
 
+  /**
+   * Lọc danh sách dữ liệu hiển thị `filterDashUrgentByStatus` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} status - Tham số đầu vào `status`.
+   * @returns {void}
+   */
   filterDashUrgentByStatus(status) {
     const bar = document.getElementById("dashAdvancedFilterBar");
     const btn = document.getElementById("btnDashAdvFilterToggle");
@@ -18708,6 +20882,10 @@ const AppUI = {
     this.renderUrgentOrdersTable();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleUrgentOrderSort` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {void}
+   */
   toggleUrgentOrderSort() {
     this.dashUrgentSortDesc = !this.dashUrgentSortDesc;
     this.dashUrgentSortMode = "DATE_ONLY";
@@ -18717,6 +20895,11 @@ const AppUI = {
     this.renderUrgentOrdersTable();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleSelectAllUrgentOrders` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} checked - Tham số đầu vào `checked`.
+   * @returns {void}
+   */
   toggleSelectAllUrgentOrders(checked) {
     const { filtered } = this.getUrgentOrdersFilteredList();
     const pageSize = Math.max(1, Number(this.dashUrgentPageSize) || 10);
@@ -18731,6 +20914,12 @@ const AppUI = {
     this.renderUrgentOrdersTable();
   },
 
+  /**
+   * Bật/tắt trạng thái hiển thị hoặc tùy chọn `toggleUrgentOrderCheck` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @param {*} checked - Tham số đầu vào `checked`.
+   * @returns {void}
+   */
   toggleUrgentOrderCheck(orderId, checked) {
     if (!this.guardModuleAction("dashboard", "chọn đơn hàng trên Tổng quan")) return;
     if (checked) this.dashSelectedOrderIds.add(orderId);
@@ -18741,6 +20930,11 @@ const AppUI = {
     this.syncDashSelectAllCheckbox(filtered.slice(startIdx, startIdx + pageSize));
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `approveUrgentOrder` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   approveUrgentOrder(orderId) {
     if (!this.guardModuleAction("dashboard", "duyệt nhanh đơn hàng")) return;
     if (!window.omsEngine) return;
@@ -18776,6 +20970,10 @@ const AppUI = {
     this.renderAll();
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `batchApproveUrgentOrders` thuộc phân hệ Tổng quan (Dashboard).
+   * @returns {void}
+   */
   batchApproveUrgentOrders() {
     if (!this.guardModuleAction("dashboard", "duyệt đơn hàng loạt")) return;
     if (!window.omsEngine) return;
@@ -18824,6 +21022,11 @@ const AppUI = {
     this.renderAll();
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `printUrgentOrderBill` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   printUrgentOrderBill(orderId) {
     if (!this.guardModuleAction("dashboard", "in phiếu vận đơn từ Tổng quan")) return;
     if (!window.omsEngine) return;
@@ -18843,6 +21046,11 @@ const AppUI = {
     this.generateWaybillAndQR(true);
   },
 
+  /**
+   * Kiểm tra điều kiện trạng thái/quyền hạn `cancelUrgentOrder` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @returns {void}
+   */
   cancelUrgentOrder(orderId) {
     if (!this.guardModuleAction("dashboard", "hủy đơn hàng")) return;
     if (!window.omsEngine) return;
@@ -18877,6 +21085,11 @@ const AppUI = {
     this.renderAll();
   },
 
+  /**
+   * Thực thi thao tác nghiệp vụ `quickImportFromDashAlert` thuộc phân hệ Tổng quan (Dashboard).
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @returns {void}
+   */
   quickImportFromDashAlert(sku) {
     this.switchSidebarTab("inventory");
     const searchEl = document.getElementById("invSearchInput");

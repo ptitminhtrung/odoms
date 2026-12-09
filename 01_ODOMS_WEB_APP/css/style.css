@@ -1,6 +1,9 @@
 /* ============================================================================
    ODOMS - STYLESHEET 2 CHẾ ĐỘ HIỂN THỊ PHẲNG 0PX: SÁNG (VIVO) & TỐI (DARK)
    Lưu trữ tại: S:\HTTT\01_ODOMS_WEB_APP\css\style.css
+   KIẾN TRÚC GIAO DIỆN PHẲNG 0PX: Khai báo Design Tokens Sáng (#EEF7FF)/Tối,
+   bố cục Sidebar + Workspace, lưới 10 phân hệ nghiệp vụ, biểu đồ SVG, mẫu in
+   vận đơn A6/báo cáo A4 và giao diện hộp thoại xác thực bảo mật.
    ============================================================================ */
 
 /* 1. CHẾ ĐỘ SÁNG (Mặc định phẳng 0px chuẩn Vivo: Nền #FFFFFF, Sidebar/Topbar #F8FAFC, Viền #E2E8F0, Nhấn #1877FF) */

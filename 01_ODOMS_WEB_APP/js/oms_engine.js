@@ -6,6 +6,11 @@
 // ============================================================================
 // HÀM BĂM SHA-256 THUẦN JAVASCRIPT (CHUẨN UTF-8, CHẠY ỔN ĐỊNH TRÊN file:///)
 // ============================================================================
+/**
+ * Băm chuỗi UTF-8 theo thuật toán SHA-256 thuần JavaScript (hỗ trợ cả giao thức file:/// không cần crypto.subtle).
+ * @param {*} inputStr - Tham số đầu vào `inputStr`.
+ * @returns {string}
+ */
 window.odomsSha256Hex = function odomsSha256Hex(inputStr) {
   const str = String(inputStr === null || inputStr === undefined ? "" : inputStr);
   const bytes = [];
@@ -97,6 +102,11 @@ window.ODOMS_STANDARD_ROLES = [
   "Chuyên viên Phân tích & Báo cáo"
 ];
 
+/**
+ * Kiểm tra chuỗi vai trò có thuộc cấp bậc Quản trị hệ thống hay không.
+ * @param {*} role - Tham số đầu vào `role`.
+ * @returns {boolean}
+ */
 window.isSystemAdminRole = function isSystemAdminRole(role) {
   return String(role || "").trim().toLowerCase() === "quản trị hệ thống";
 };
@@ -113,6 +123,11 @@ window.ODOMS_PERM_MODULES = [
   { key: "logs", label: "Nhật ký", defaultView: false }
 ];
 
+/**
+ * Giới hạn thời gian tự động đăng xuất khi không thao tác trong biên an toàn 5–300 giây.
+ * @param {*} val - Tham số đầu vào `val`.
+ * @returns {number}
+ */
 window.clampIdleTimeoutSec = function clampIdleTimeoutSec(val) {
   if (val === undefined || val === null || val === "") {
     return 300;
@@ -124,6 +139,12 @@ window.clampIdleTimeoutSec = function clampIdleTimeoutSec(val) {
   return Math.min(300, Math.max(5, Math.round(num)));
 };
 
+/**
+ * Khởi tạo ma trận phân quyền mặc định (Xem | Thao tác) cho từng vai trò nghiệp vụ ODOMS.
+ * @param {*} role - Tham số đầu vào `role`.
+ * @param {*} isRoot - Tham số đầu vào `isRoot`.
+ * @returns {Object}
+ */
 window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role, isRoot = false) {
   const r = String(role || "").trim();
   if (window.isSystemAdminRole(r)) {
@@ -194,6 +215,10 @@ window.getDefaultPermissionsForRole = function getDefaultPermissionsForRole(role
   };
 };
 
+/**
+ * Tạo khung ma trận phân quyền tùy chỉnh trống cho tài khoản nhân sự mới.
+ * @returns {Object}
+ */
 window.getEmptyCustomPermissions = function getEmptyCustomPermissions() {
   return {
     dashboard: { view: false, act: false },
@@ -210,6 +235,14 @@ window.getEmptyCustomPermissions = function getEmptyCustomPermissions() {
   };
 };
 
+/**
+ * Chuẩn hóa và hợp nhất đối tượng phân quyền chi tiết (9 phân hệ + 6 mục Cài đặt + cấu hình xác thực).
+ * @param {*} raw - Tham số đầu vào `raw`.
+ * @param {*} role - Tham số đầu vào `role`.
+ * @param {*} isRoot - Tham số đầu vào `isRoot`.
+ * @param {*} isHiddenBackup - Tham số đầu vào `isHiddenBackup`.
+ * @returns {Object}
+ */
 window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, isRoot = false, isHiddenBackup = false) {
   let parsed = raw;
   if (typeof raw === "string") {
@@ -276,7 +309,13 @@ window.normalizeUserPermissions = function normalizeUserPermissions(raw, role, i
 
 window.ODOMS_GOOGLE_CLIENT_ID = "781585084525-288a3ptcr5hrk0t06gcbd76udtt2d63n.apps.googleusercontent.com";
 
+/**
+ * Lớp quản lý định danh, xác thực đa tầng (SHA-256/PBKDF2, OTP 6 số, Google OAuth2, Thiết bị tin cậy 30 ngày), phân quyền RBAC và nhật ký truy cập phía trình duyệt.
+ */
 class UserAuthManager {
+  /**
+   * Khởi tạo trạng thái UserAuthManager, dọn dữ liệu chữ rõ cũ, nạp danh sách hồ sơ hiển thị và phiên đăng nhập hiện hành.
+   */
   constructor() {
     this.STORAGE_USERS_KEY = "ODOMS_STAFF_PROFILES_V5";
     this.LEGACY_USERS_KEY = "ODOMS_USERS_V3";
@@ -297,6 +336,10 @@ class UserAuthManager {
     this._ipLookupPromise = null;
   }
 
+  /**
+   * Xóa sạch các bản ghi tài khoản chữ rõ đời cũ còn sót trong LocalStorage để đảm bảo an toàn bảo mật trình duyệt.
+   * @returns {void}
+   */
   purgeLegacyPlaintextUsers() {
     try {
       if (localStorage.getItem(this.LEGACY_USERS_KEY) !== null) {
@@ -309,6 +352,10 @@ class UserAuthManager {
     } catch (e) {}
   }
 
+  /**
+   * Lấy hoặc khởi tạo mã định danh thiết bị (Device ID) bền vững trên trình duyệt phục vụ kiểm tra thiết bị tin cậy.
+   * @returns {string}
+   */
   getDeviceId() {
     try {
       let id = localStorage.getItem(this.DEVICE_ID_KEY);
@@ -325,6 +372,10 @@ class UserAuthManager {
     }
   }
 
+  /**
+   * Đọc thông tin tên trình duyệt và hệ điều hành làm nhãn hiển thị cho thiết bị đăng nhập.
+   * @returns {string}
+   */
   getDeviceLabel() {
     try {
       const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
@@ -336,6 +387,10 @@ class UserAuthManager {
     return "Trình duyệt máy trạm ODOMS";
   }
 
+  /**
+   * Đọc bản ghi thiết bị tin cậy (hạn 30 ngày) đang lưu trong LocalStorage phục vụ đăng nhập 1 chạm.
+   * @returns {Object|null}
+   */
   getTrustedDeviceRecord() {
     try {
       const raw = localStorage.getItem(this.TRUSTED_DEVICE_KEY);
@@ -352,6 +407,11 @@ class UserAuthManager {
     }
   }
 
+  /**
+   * Lưu thông tin thiết bị tin cậy sau khi xác thực OTP thành công vào LocalStorage.
+   * @param {*} rec - Tham số đầu vào `rec`.
+   * @returns {void}
+   */
   saveTrustedDeviceRecord(rec) {
     try {
       if (rec && rec.userId && rec.deviceTrustToken) {
@@ -374,10 +434,19 @@ class UserAuthManager {
     } catch (e) {}
   }
 
+  /**
+   * Xóa bản ghi thiết bị tin cậy khỏi LocalStorage khi người dùng đổi tài khoản hoặc hủy ghi nhớ.
+   * @returns {void}
+   */
   clearTrustedDeviceRecord() {
     this.saveTrustedDeviceRecord(null);
   }
 
+  /**
+   * Làm sạch hồ sơ nhân sự phía trình duyệt, loại bỏ tuyệt đối trường nhạy cảm và chuẩn hóa ma trận phân quyền.
+   * @param {*} u - Tham số đầu vào `u`.
+   * @returns {Object}
+   */
   sanitizeClientProfile(u) {
     if (!u || typeof u !== "object") return null;
     const isHidden = Boolean(u.isHiddenBackup);
@@ -410,6 +479,10 @@ class UserAuthManager {
     };
   }
 
+  /**
+   * Tải danh sách hồ sơ nhân sự hiển thị từ LocalStorage hoặc khởi tạo dự phòng từ DEFAULT_OMS_STAFF_PROFILES.
+   * @returns {Array<Object>}
+   */
   loadUsers() {
     const fallbackDefaults = (window.DEFAULT_OMS_STAFF_PROFILES || window.DEFAULT_OMS_USERS || []).map((u) =>
       this.sanitizeClientProfile(u)
@@ -434,6 +507,11 @@ class UserAuthManager {
     return fallbackDefaults;
   }
 
+  /**
+   * Lưu danh sách hồ sơ nhân sự đã làm sạch vào LocalStorage.
+   * @param {*} usersList - Tham số đầu vào `usersList`.
+   * @returns {void}
+   */
   saveUsers(usersList) {
     const clean = (Array.isArray(usersList) ? usersList : this.users || [])
       .map((u) => this.sanitizeClientProfile(u))
@@ -447,6 +525,11 @@ class UserAuthManager {
     } catch (e) {}
   }
 
+  /**
+   * Lọc bỏ các bản ghi nhật ký cũ không hợp lệ hoặc trùng định dạng trước khi hiển thị.
+   * @param {*} rawList - Tham số đầu vào `rawList`.
+   * @returns {Array<Object>}
+   */
   cleanLegacyAccessLogsList(rawList) {
     const legacyUserHash = "1db41e2d5e6c8278d36e6a04d5e6d110d4752083091f6044d0b55e3f14e3c177";
     const legacyNameHash = "28c8afadd5e215ee7bde9437696a3747d58408f43d86ee43783634279307df10";
@@ -471,6 +554,10 @@ class UserAuthManager {
     });
   }
 
+  /**
+   * Tải danh sách nhật ký truy cập và thao tác bảo mật từ LocalStorage (tối đa 100 bản ghi).
+   * @returns {Array<Object>}
+   */
   loadAccessLogs() {
     try {
       const raw = localStorage.getItem(this.STORAGE_LOGS_KEY);
@@ -500,6 +587,12 @@ class UserAuthManager {
     return initialLogs;
   }
 
+  /**
+   * Lưu danh sách nhật ký truy cập xuống LocalStorage và tùy chọn kích hoạt đồng bộ đám mây.
+   * @param {*} logsList - Tham số đầu vào `logsList`.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {void}
+   */
   saveAccessLogs(logsList, options = {}) {
     this.accessLogs = this.cleanLegacyAccessLogsList(logsList || this.accessLogs);
     const isSandbox = Boolean(window.cloudSync && window.cloudSync.isSandboxMode);
@@ -514,6 +607,10 @@ class UserAuthManager {
     } catch (e) {}
   }
 
+  /**
+   * Khôi phục phiên đăng nhập hiện hành từ SessionStorage khi người dùng tải lại trang (F5).
+   * @returns {Object|null}
+   */
   loadActiveSession() {
     try {
       const raw = sessionStorage.getItem(this.SESSION_USER_KEY);
@@ -530,6 +627,12 @@ class UserAuthManager {
     return null;
   }
 
+  /**
+   * Lưu hồ sơ phiên đăng nhập kèm sessionToken vào SessionStorage.
+   * @param {*} user - Tham số đầu vào `user`.
+   * @param {*} sessionToken - Tham số đầu vào `sessionToken`.
+   * @returns {void}
+   */
   saveActiveSession(user, sessionToken = "") {
     if (user && user.id) {
       const clean = this.sanitizeClientProfile(user);
@@ -546,6 +649,12 @@ class UserAuthManager {
     }
   }
 
+  /**
+   * Áp dụng phiên đăng nhập hợp lệ sau khi xác thực máy chủ thành công và cập nhật trạng thái người dùng hiện tại.
+   * @param {*} userProfile - Tham số đầu vào `userProfile`.
+   * @param {*} sessionToken - Tham số đầu vào `sessionToken`.
+   * @returns {Object}
+   */
   applyAuthenticatedSession(userProfile, sessionToken = "") {
     if (!userProfile || !userProfile.id) return null;
     this.saveActiveSession(userProfile, sessionToken);
@@ -563,6 +672,11 @@ class UserAuthManager {
   }
 
   // Lấy 2 chữ cái đầu của 2 từ cuối (đồng nhất cả khi tạo mới và chỉnh sửa)
+  /**
+   * Sinh ký hiệu viết tắt 2 chữ cái từ họ và tên nhân sự phục vụ hiển thị ảnh đại diện.
+   * @param {*} fullName - Tham số đầu vào `fullName`.
+   * @returns {string}
+   */
   generateAvatarInitials(fullName) {
     if (!fullName) return "NS";
     const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
@@ -574,12 +688,20 @@ class UserAuthManager {
     return (secondLast + last).toUpperCase();
   }
 
+  /**
+   * Định dạng mốc thời gian hiện tại theo chuẩn hiển thị tiếng Việt.
+   * @returns {string}
+   */
   formatNow() {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
 
+  /**
+   * Đọc địa chỉ IP công khai đã lưu đệm tạm trong SessionStorage để giảm độ trễ gọi API ngoài.
+   * @returns {string}
+   */
   getCachedClientNetworkAddress() {
     try {
       const raw = sessionStorage.getItem(this.IP_CACHE_KEY);
@@ -598,6 +720,11 @@ class UserAuthManager {
     return "";
   }
 
+  /**
+   * Lưu đệm địa chỉ IP công khai vừa tra cứu vào SessionStorage.
+   * @param {*} ipStr - Tham số đầu vào `ipStr`.
+   * @returns {void}
+   */
   saveCachedClientNetworkAddress(ipStr) {
     const cleanIp = String(ipStr || "").trim();
     if (!/^[\da-fA-F.:]{3,45}$/.test(cleanIp)) return false;
@@ -612,6 +739,10 @@ class UserAuthManager {
     }
   }
 
+  /**
+   * Tải trước địa chỉ IP công khai chạy nền ngay khi mở màn hình đăng nhập.
+   * @returns {void}
+   */
   prefetchClientNetworkAddress() {
     const cached = this.getCachedClientNetworkAddress();
     if (cached) {
@@ -621,6 +752,12 @@ class UserAuthManager {
     return this.fetchClientNetworkAddress(1500).catch(() => "Không xác định");
   }
 
+  /**
+   * Gọi External API (https://api.ipify.org?format=json) để lấy địa chỉ mạng công khai phục vụ ghi nhật ký và kiểm tra IP tĩnh.
+   * @param {*} timeoutMs - Tham số đầu vào `timeoutMs`.
+   * @param {*} forceRefresh - Tham số đầu vào `forceRefresh`.
+   * @returns {Promise<string>}
+   */
   async fetchClientNetworkAddress(timeoutMs = 1500, forceRefresh = false) {
     if (!forceRefresh) {
       const cached = this.getCachedClientNetworkAddress();
@@ -639,6 +776,7 @@ class UserAuthManager {
       const ctrl = typeof AbortController === "function" ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
       try {
+        // [EXTERNAL API] GET https://api.ipify.org?format=json — Tra cứu địa chỉ IP công khai của trình duyệt
         const resp = await fetch("https://api.ipify.org?format=json", {
           method: "GET",
           signal: ctrl ? ctrl.signal : undefined
@@ -663,6 +801,11 @@ class UserAuthManager {
     return this._ipLookupPromise;
   }
 
+  /**
+   * Gửi yêu cầu HTTP POST (JSON) tới Google Apps Script Backend cho các cổng xác thực AUTH_* và quản trị nhân sự STAFF_*.
+   * @param {*} payload - Tham số đầu vào `payload`.
+   * @returns {Promise<Object>}
+   */
   async postAuthOrStaffAction(payload) {
     const endpointUrl = window.cloudSync && window.cloudSync.endpointUrl;
     if (!endpointUrl) {
@@ -672,6 +815,7 @@ class UserAuthManager {
       };
     }
     try {
+      // [BACKEND API] Gọi HTTP REST tới Google Apps Script Web App (/exec) đồng bộ/xác thực với Google Sheets
       const response = await fetch(endpointUrl, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -698,6 +842,12 @@ class UserAuthManager {
     }
   }
 
+  /**
+   * Xác thực tài khoản đăng nhập từ xa qua cổng AUTH_LOGIN (gửi tên đăng nhập/mật khẩu băm SHA-256 và Device ID).
+   * @param {*} username - Tham số đầu vào `username`.
+   * @param {*} password - Tham số đầu vào `password`.
+   * @returns {Promise<Object>}
+   */
   async authenticateRemote(username, password) {
     const cleanUser = String(username || "").trim().toLowerCase();
     const cleanPass = String(password || "").trim();
@@ -755,6 +905,12 @@ class UserAuthManager {
     return res;
   }
 
+  /**
+   * Gửi mã xác thực OTP 6 chữ số tới cổng AUTH_VERIFY_OTP (mode VERIFY) để xác minh thiết bị lạ.
+   * @param {*} challengeId - Tham số đầu vào `challengeId`.
+   * @param {*} code - Tham số đầu vào `code`.
+   * @returns {Promise<Object>}
+   */
   async verifyOtpRemote(challengeId, code) {
     return this.postAuthOrStaffAction({
       action: "AUTH_VERIFY_OTP",
@@ -764,6 +920,11 @@ class UserAuthManager {
     });
   }
 
+  /**
+   * Yêu cầu Backend phát hành và gửi lại mã OTP 6 chữ số mới qua Gmail/Telegram (tôn trọng độ trễ 60 giây).
+   * @param {*} challengeId - Tham số đầu vào `challengeId`.
+   * @returns {Promise<Object>}
+   */
   async resendOtpRemote(challengeId) {
     return this.postAuthOrStaffAction({
       action: "AUTH_VERIFY_OTP",
@@ -772,6 +933,12 @@ class UserAuthManager {
     });
   }
 
+  /**
+   * Gửi quyết định tin cậy thiết bị (DECLINE | TRUST_ONLY | TRUST_AND_REMEMBER) kèm pendingTrustToken lên cổng AUTH_VERIFY_OTP.
+   * @param {*} pendingTrustToken - Tham số đầu vào `pendingTrustToken`.
+   * @param {*} decision - Tham số đầu vào `decision`.
+   * @returns {Promise<Object>}
+   */
   async confirmTrustRemote(pendingTrustToken, decision) {
     const clientIp = this.currentNetworkAddress || "Không xác định";
     const res = await this.postAuthOrStaffAction({
@@ -844,6 +1011,11 @@ class UserAuthManager {
     return res;
   }
 
+  /**
+   * Hủy mã chờ xác nhận thiết bị tin cậy trên máy chủ khi người dùng quay lại màn hình đăng nhập.
+   * @param {*} pendingTrustToken - Tham số đầu vào `pendingTrustToken`.
+   * @returns {void}
+   */
   cancelPendingTrustRemote(pendingTrustToken) {
     const cleanTok = String(pendingTrustToken || "").trim();
     const endpointUrl = window.cloudSync && window.cloudSync.endpointUrl;
@@ -861,6 +1033,10 @@ class UserAuthManager {
     }).catch(() => {});
   }
 
+  /**
+   * Thực hiện đăng nhập nhanh 1 chạm bằng deviceTrustToken (còn hạn 30 ngày) qua cổng AUTH_TRUST_LOGIN.
+   * @returns {Promise<Object>}
+   */
   async trustLoginRemote() {
     const rec = this.getTrustedDeviceRecord();
     if (!rec) {
@@ -899,6 +1075,11 @@ class UserAuthManager {
     return res;
   }
 
+  /**
+   * Gửi Google ID Token (JWT) nhận từ Google Identity Services lên cổng AUTH_GOOGLE_LOGIN để xác thực phía máy chủ.
+   * @param {*} credential - Tham số đầu vào `credential`.
+   * @returns {Promise<Object>}
+   */
   async authenticateWithGoogleRemote(credential) {
     const idToken = String(credential || "").trim();
     if (!idToken) {
@@ -933,6 +1114,10 @@ class UserAuthManager {
     return res;
   }
 
+  /**
+   * Gửi thông báo đăng xuất lên cổng AUTH_LOGOUT để thu hồi sessionToken và xóa trạng thái hiện diện trực tuyến.
+   * @returns {void}
+   */
   logoutRemote() {
     const user = this.currentUser;
     const token = user && user.sessionToken;
@@ -981,6 +1166,10 @@ class UserAuthManager {
     }
   }
 
+  /**
+   * Đăng xuất phiên hiện tại trên trình duyệt, xóa SessionStorage và phát tín hiệu thu hồi phiên máy chủ.
+   * @returns {void}
+   */
   logout() {
     if (this.currentUser && !this.currentUser.isHiddenBackup) {
       this.recordAccessLog(
@@ -1000,6 +1189,11 @@ class UserAuthManager {
   }
 
   // Các cổng quản trị nhân sự tách riêng STAFF_* (luôn gửi sessionToken máy chủ cấp)
+  /**
+   * Gửi yêu cầu tạo mới tài khoản nhân sự kèm ma trận phân quyền chi tiết qua cổng bảo mật STAFF_CREATE.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Promise<Object>}
+   */
   async createStaffRemote({ fullName, username, password, role, department, shift, verifyChannel, permissions }) {
     const cleanName = String(fullName || "").trim();
     const cleanUsername = String(username || "").trim().toLowerCase();
@@ -1042,6 +1236,12 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể tạo tài khoản nhân sự mới." };
   }
 
+  /**
+   * Cập nhật hồ sơ, vai trò, mật khẩu, tên đăng nhập hoặc ma trận phân quyền nhân sự qua cổng STAFF_UPDATE_PROFILE.
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @param {*} updatedData - Tham số đầu vào `updatedData`.
+   * @returns {Promise<Object>}
+   */
   async updateStaffProfileRemote(targetUserId, updatedData) {
     const sessionToken = this.currentUser && this.currentUser.sessionToken;
     const payload = {
@@ -1090,6 +1290,11 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể cập nhật thông tin nhân sự." };
   }
 
+  /**
+   * Phê duyệt yêu cầu truy cập của tài khoản khách đăng nhập qua Google (operation APPROVE_GUEST).
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @returns {Promise<Object>}
+   */
   async approveGuestRemote(targetUserId) {
     const cleanTargetId = String(targetUserId || "").trim();
     if (!cleanTargetId) {
@@ -1120,6 +1325,11 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể duyệt tài khoản Khách tham quan." };
   }
 
+  /**
+   * Từ chối và khóa quyền truy cập đối với tài khoản khách đăng nhập qua Google (operation REJECT_GUEST).
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @returns {Promise<Object>}
+   */
   async rejectGuestRemote(targetUserId) {
     const cleanTargetId = String(targetUserId || "").trim();
     if (!cleanTargetId) {
@@ -1150,6 +1360,13 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể từ chối tài khoản Khách tham quan." };
   }
 
+  /**
+   * Đặt lại thông tin đăng nhập/mật khẩu nhân sự và tự động thu hồi toàn bộ thiết bị tin cậy qua cổng STAFF_RESET_AUTH.
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @param {*} rawUsernameOrPassword - Tham số đầu vào `rawUsernameOrPassword`.
+   * @param {*} newPasswordOpt - Tham số đầu vào `newPasswordOpt`.
+   * @returns {Promise<Object>}
+   */
   async resetStaffAuthRemote(targetUserId, rawUsernameOrPassword, newPasswordOpt) {
     const cleanPass = String(newPasswordOpt !== undefined ? newPasswordOpt : rawUsernameOrPassword || "").trim();
     if (!cleanPass) {
@@ -1171,6 +1388,14 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể đặt lại mật khẩu." };
   }
 
+  /**
+   * Kích hoạt lại hoặc tạm khóa tài khoản nhân sự (có thời hạn theo ngày giờ phút hoặc vô thời hạn).
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @param {*} targetStatus - Tham số đầu vào `targetStatus`.
+   * @param {*} suspendUntil - Tham số đầu vào `suspendUntil`.
+   * @param {*} suspendReason - Tham số đầu vào `suspendReason`.
+   * @returns {Promise<Object>}
+   */
   async toggleStaffStatusRemote(targetUserId, targetStatus, suspendUntil = "", suspendReason = "") {
     const res = await this.postAuthOrStaffAction({
       action: "STAFF_UPDATE_PROFILE",
@@ -1200,6 +1425,11 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể đổi trạng thái tài khoản." };
   }
 
+  /**
+   * Xóa tài khoản nhân sự khỏi hệ thống qua cổng STAFF_UPDATE_PROFILE (operation DELETE) sau khi kiểm tra quyền cấp bậc.
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @returns {Promise<Object>}
+   */
   async deleteStaffRemote(targetUserId) {
     const targetUser = (this.users || []).find((u) => u.id === targetUserId);
     const res = await this.postAuthOrStaffAction({
@@ -1227,6 +1457,11 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể xóa tài khoản nhân sự." };
   }
 
+  /**
+   * Truy vấn danh sách các thiết bị đã xác thực tin cậy của một tài khoản nhân sự qua cổng STAFF_REVOKE_DEVICES (LIST).
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @returns {Promise<Object>}
+   */
   async listStaffDevicesRemote(targetUserId) {
     const res = await this.postAuthOrStaffAction({
       action: "STAFF_REVOKE_DEVICES",
@@ -1240,6 +1475,13 @@ class UserAuthManager {
     return { success: false, devices: [], message: (res && res.message) || "Không tải được danh sách thiết bị." };
   }
 
+  /**
+   * Thu hồi một thiết bị cụ thể hoặc đăng xuất toàn bộ thiết bị của nhân sự qua cổng STAFF_REVOKE_DEVICES.
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @param {*} mode - Tham số đầu vào `mode`.
+   * @param {*} deviceId - Tham số đầu vào `deviceId`.
+   * @returns {Promise<Object>}
+   */
   async revokeStaffDevicesRemote(targetUserId, mode = "REVOKE_ALL", deviceId = "") {
     const res = await this.postAuthOrStaffAction({
       action: "STAFF_REVOKE_DEVICES",
@@ -1273,6 +1515,11 @@ class UserAuthManager {
     return { success: false, message: (res && res.message) || "Không thể thu hồi thiết bị." };
   }
 
+  /**
+   * Yêu cầu giải che tạm thời địa chỉ hộp thư/Telegram nhận mã xác thực (có ghi vết kiểm toán) qua cổng STAFF_REVEAL_CHANNEL.
+   * @param {*} targetUserId - Tham số đầu vào `targetUserId`.
+   * @returns {Promise<Object>}
+   */
   async revealStaffVerifyChannelRemote(targetUserId) {
     const cleanTargetId = String(targetUserId || "").trim();
     if (!cleanTargetId) {
@@ -1300,6 +1547,12 @@ class UserAuthManager {
   }
 
   // Giữ các hàm cập nhật hồ sơ cục bộ (có sửa lỗi sessionStorage + đồng nhất avatar + recordAccessLog khi xóa)
+  /**
+   * Cập nhật đồng bộ hồ sơ nhân sự trong bộ nhớ cục bộ và LocalStorage.
+   * @param {*} targetIdOrKey - Tham số đầu vào `targetIdOrKey`.
+   * @param {*} updatedData - Tham số đầu vào `updatedData`.
+   * @returns {Object}
+   */
   updateUser(targetIdOrKey, updatedData) {
     const keyStr = String(targetIdOrKey || "").trim();
     const userIndex = this.users.findIndex((u) => u.id === keyStr);
@@ -1346,6 +1599,11 @@ class UserAuthManager {
     };
   }
 
+  /**
+   * Loại bỏ hồ sơ nhân sự khỏi bộ nhớ cục bộ sau khi máy chủ xác nhận xóa thành công.
+   * @param {*} targetId - Tham số đầu vào `targetId`.
+   * @returns {Object}
+   */
   deleteUser(targetId) {
     const foundUser = this.users.find((u) => u.id === targetId);
     if (!foundUser) {
@@ -1373,6 +1631,12 @@ class UserAuthManager {
     };
   }
 
+  /**
+   * Ghi nhận một bản ghi nhật ký truy cập/nghiệp vụ mới kèm địa chỉ mạng và đồng bộ sang bộ lưu trữ.
+   * @param {*} options1 - Tham số đầu vào `options1`.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {void}
+   */
   recordAccessLog({ username, fullName, role, action, ip, status, isLoginEvent = false }, options = {}) {
     const active = this.currentUser;
     const isHidden = Boolean(
@@ -1407,7 +1671,13 @@ class UserAuthManager {
 // ============================================================================
 // BỘ XỬ LÝ NGHIỆP VỤ LÕI 4 BƯỚC PHÂN HỆ 1 (OMSEngine)
 // ============================================================================
+/**
+ * Lớp lõi xử lý nghiệp vụ Quản lý Đơn hàng Đa kênh (chuẩn hóa đơn 5 kênh, kiểm tra hợp lệ, tính tồn khả dụng ATP chống bán vượt tồn theo FIFO, phân bổ lô xuất kho FEFO và hoàn tác 1 bước).
+ */
 class OMSEngine {
+  /**
+   * Khởi tạo cấu trúc tồn kho, đơn hàng, vận đơn, cấu hình 5 kênh bán và lịch sử hoàn tác của OMSEngine.
+   */
   constructor() {
     this.inventory = [];
     this.orders = [];
@@ -1422,6 +1692,10 @@ class OMSEngine {
     this.resetSystem();
   }
 
+  /**
+   * Khôi phục toàn bộ dữ liệu RAM (25 sản phẩm thời trang, lô hàng, cấu hình 5 kênh, vận đơn mẫu) về trạng thái chuẩn ban đầu.
+   * @returns {void}
+   */
   resetSystem() {
     const prevAuto = this._isSystemAutoTask === true;
     this._isSystemAutoTask = true;
@@ -1450,6 +1724,11 @@ class OMSEngine {
   }
 
   // Chuẩn hóa số điện thoại Việt Nam dạng chuỗi văn bản: giữ nguyên số 0 ở đầu, tự động bù "0" nếu bị cắt còn 9 chữ số (bắt đầu bằng 3, 5, 7, 8, 9)
+  /**
+   * Chuẩn hóa số điện thoại Việt Nam về chuỗi văn bản chuẩn 10–11 chữ số bắt đầu bằng 0 (chống mất số 0 đầu).
+   * @param {*} rawVal - Tham số đầu vào `rawVal`.
+   * @returns {string}
+   */
   normalizePhoneVN(rawVal) {
     if (rawVal === null || rawVal === undefined) return "";
     const str = String(rawVal).trim();
@@ -1480,6 +1759,11 @@ class OMSEngine {
     return cleaned;
   }
 
+  /**
+   * Áp dụng chuẩn hóa số điện thoại 10 chữ số cho người nhận và bưu tá của đối tượng vận đơn.
+   * @param {*} shipment - Tham số đầu vào `shipment`.
+   * @returns {Object}
+   */
   normalizeShipmentPhones(shipment) {
     if (!shipment || typeof shipment !== "object") return shipment;
     if (shipment.sender && typeof shipment.sender === "object") {
@@ -1497,6 +1781,11 @@ class OMSEngine {
     return shipment;
   }
 
+  /**
+   * Kiểm tra giá trị tên Đơn vị vận chuyển đã được gán thực tế (không rỗng và không phải nhãn mặc định chưa gán).
+   * @param {*} val - Tham số đầu vào `val`.
+   * @returns {boolean}
+   */
   isAssignedCarrierValue(val) {
     const s = String(val || "").trim();
     if (!s) return false;
@@ -1516,6 +1805,12 @@ class OMSEngine {
   // Tầng 1: Đối chiếu vận đơn thực tế trong bảng VanDon (shipments)
   // Tầng 2: Đọc trực tiếp từ trường ĐVVC gốc của Sàn TMĐT / tệp Excel / DatHang
   // Tầng 3: Đơn POS -> "Tại quầy"; Đơn Facebook / ngoài sàn chưa có vận đơn -> "Chưa gán ĐVVC"
+  /**
+   * Giải quyết Đơn vị vận chuyển theo quy tắc ưu tiên 3 tầng: Bảng VanDon -> Dữ liệu sàn/Excel -> Nguồn đơn (Tại quầy / Chưa gán ĐVVC).
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @param {*} shipmentsList - Tham số đầu vào `shipmentsList`.
+   * @returns {string}
+   */
   resolveOrderCarrier(ord, shipmentsList = null) {
     const order = ord || {};
     const list = Array.isArray(shipmentsList) ? shipmentsList : Array.isArray(this.shipments) ? this.shipments : [];
@@ -1543,6 +1838,10 @@ class OMSEngine {
     return "Chưa gán ĐVVC";
   }
 
+  /**
+   * Đồng bộ lại cột Đơn vị vận chuyển cho toàn bộ danh sách đơn hàng dựa trên danh sách vận đơn hiện có.
+   * @returns {void}
+   */
   syncOrderCarriersFromShipments() {
     if (!Array.isArray(this.orders)) return;
     const list = Array.isArray(this.shipments) ? this.shipments : [];
@@ -1563,6 +1862,11 @@ class OMSEngine {
     });
   }
 
+  /**
+   * Chuyển đổi mã gói dịch vụ giao nhận sang nhãn hiển thị tiếng Việt.
+   * @param {*} tierCode - Tham số đầu vào `tierCode`.
+   * @returns {string}
+   */
   getShippingTierLabel(tierCode) {
     const t = String(tierCode || "TIEU_CHUAN").toUpperCase();
     if (t === "HOA_TOC") return "⚡ Hỏa Tốc (2H)";
@@ -1570,6 +1874,11 @@ class OMSEngine {
     return "📦 Tiêu Chuẩn";
   }
 
+  /**
+   * Chuyển đổi mã trạng thái vận chuyển (PENDING_PICKUP, IN_TRANSIT, DELIVERED, FAILED_RETURNING) sang nhãn tiếng Việt.
+   * @param {*} statusCode - Tham số đầu vào `statusCode`.
+   * @returns {string}
+   */
   getShipmentStatusLabel(statusCode) {
     const st = String(statusCode || "PENDING_PICKUP").toUpperCase();
     if (st === "IN_TRANSIT") return "🚚 Đang giao hàng";
@@ -1578,6 +1887,12 @@ class OMSEngine {
     return "⏳ Chờ lấy hàng";
   }
 
+  /**
+   * Thêm mới hoặc cập nhật bản ghi vận đơn trong bộ nhớ, đồng thời liên kết mã vận đơn và ĐVVC ngược về đơn hàng gốc.
+   * @param {*} shipmentData - Tham số đầu vào `shipmentData`.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Object}
+   */
   upsertShipment(shipmentData, options = {}) {
     if (!shipmentData) return null;
     if (!Array.isArray(this.shipments)) this.shipments = [];
@@ -1687,6 +2002,11 @@ class OMSEngine {
     return record;
   }
 
+  /**
+   * Loại bỏ ký tự biểu tượng màu khỏi chuỗi nội dung nhật ký để tuân thủ chuẩn hiển thị kỹ thuật phẳng.
+   * @param {*} text - Tham số đầu vào `text`.
+   * @returns {string}
+   */
   stripLogEmojis(text) {
     return String(text || "")
       .replace(/[\uFE0E\uFE0F\u200D]/g, "")
@@ -1696,6 +2016,12 @@ class OMSEngine {
       .trim();
   }
 
+  /**
+   * Ghi nhận một dòng nhật ký xử lý nghiệp vụ vào bộ nhớ RAM của OMSEngine (tối đa 150 dòng gần nhất).
+   * @param {*} type - Tham số đầu vào `type`.
+   * @param {*} message - Tham số đầu vào `message`.
+   * @returns {void}
+   */
   addLog(type, message) {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
@@ -1728,6 +2054,11 @@ class OMSEngine {
   }
 
   // Bước 1: Chuẩn hóa dữ liệu từ nhiều định dạng cột Excel của 5 sàn về cấu trúc chuẩn OMS (Canonical Order Schema)
+  /**
+   * Phân tích linh hoạt chuỗi ngày giờ đơn hàng đa định dạng từ 5 sàn TMĐT sang mốc millisecond chuẩn để xếp hàng FIFO.
+   * @param {*} rawVal - Tham số đầu vào `rawVal`.
+   * @returns {Object}
+   */
   parseAndFormatOrderTime(rawVal) {
     const pad = (n) => String(n).padStart(2, "0");
     const fmtDateObj = (d) =>
@@ -1776,6 +2107,12 @@ class OMSEngine {
     return { formatted: fmtDateObj(now), timestampMs: now.getTime() };
   }
 
+  /**
+   * Bước 1 của quy trình 4 bước: Chuẩn hóa dữ liệu đơn hàng thô từ 5 kênh bán (Shopee, TikTok, Lazada, Facebook, POS) về đối tượng Canonical Order thống nhất.
+   * @param {*} rawRow - Tham số đầu vào `rawRow`.
+   * @param {*} sourceHint - Tham số đầu vào `sourceHint`.
+   * @returns {Object}
+   */
   normalizeRawOrder(rawRow, sourceHint = "EXCEL_IMPORT") {
     const getField = (keys) => {
       for (const k of keys) {
@@ -1978,6 +2315,11 @@ class OMSEngine {
   }
 
   // Bước 2: Kiểm tra tính hợp lệ của đơn hàng (Order Validation)
+  /**
+   * Bước 2 của quy trình 4 bước: Kiểm tra tính hợp lệ của đơn hàng (trạng thái hủy, tồn tại mã SKU trong kho, số lượng > 0, đơn giá và điều kiện giao).
+   * @param {*} order - Tham số đầu vào `order`.
+   * @returns {boolean}
+   */
   validateOrder(order) {
     const errors = [];
     const validChannels = ["SHOPEE", "TIKTOK", "LAZADA", "FACEBOOK", "POS"];
@@ -2030,6 +2372,12 @@ class OMSEngine {
   }
 
   // Nạp danh sách đơn (từ Excel hoặc API) và chạy toàn bộ chu trình 4 bước
+  /**
+   * Tiếp nhận lô đơn hàng mới (khử trùng lặp theo orderId), chạy chuẩn hóa/kiểm tra hợp lệ và kích hoạt tính lại toàn bộ giữ hàng tồn kho.
+   * @param {*} rawRows - Tham số đầu vào `rawRows`.
+   * @param {*} sourceHint - Tham số đầu vào `sourceHint`.
+   * @returns {Object}
+   */
   ingestAndProcessOrders(rawRows, sourceHint = "EXCEL_IMPORT") {
     let addedCount = 0;
     let duplicateCount = 0;
@@ -2092,6 +2440,10 @@ class OMSEngine {
   }
 
   // Bước 3 & Bước 4: Thuật toán Đối chiếu tồn kho khả dụng (ATP) & Tự động giữ hàng theo ưu tiên FIFO & Lô FEFO
+  /**
+   * Bước 3 & 4 của quy trình 4 bước: Sắp xếp đơn hợp lệ theo thời gian đặt tăng dần (FIFO), tính tồn khả dụng (ATP = physicalStock - reservedStock) chặn bán vượt tồn (BACKORDER) và phân bổ lô xuất kho theo hạn sử dụng gần nhất (FEFO).
+   * @returns {void}
+   */
   recalculateAllAllocations() {
     this.inventory = JSON.parse(JSON.stringify(window.INITIAL_INVENTORY));
 
@@ -2248,6 +2600,11 @@ class OMSEngine {
     return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}-${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
   }
 
+  /**
+   * Bật hoặc tạm ngưng trạng thái kết nối đồng bộ của một trong 5 kênh bán hàng.
+   * @param {*} chKey - Tham số đầu vào `chKey`.
+   * @returns {Object|null}
+   */
   toggleChannelConnection(chKey) {
     const ch = this.channels && this.channels[chKey];
     if (!ch) return null;
@@ -2278,6 +2635,10 @@ class OMSEngine {
     return { isConnected: nextState, channelName: ch.shortName, timestamp: nowStr };
   }
 
+  /**
+   * Cập nhật thống kê số lượng giữ chỗ và phát tín hiệu đồng bộ tồn khả dụng ra các kênh đang bật kết nối.
+   * @returns {void}
+   */
   broadcastInventorySync() {
     const nowStr = this.formatSyncDateTime();
     const activeNames = [];
@@ -2308,6 +2669,12 @@ class OMSEngine {
     }
   }
 
+  /**
+   * Nhập bổ sung tồn kho vật lý cho một mã SKU, tự động tạo lô hàng mới (Batch) và chạy lại thuật toán cấp hàng cho đơn đang chờ.
+   * @param {*} sku - Tham số đầu vào `sku`.
+   * @param {*} additionalQty - Tham số đầu vào `additionalQty`.
+   * @returns {boolean}
+   */
   restockSku(sku, additionalQty) {
     const invItem = window.INITIAL_INVENTORY.find((i) => i.sku === sku);
     if (!invItem || additionalQty <= 0) return;
@@ -2330,6 +2697,11 @@ class OMSEngine {
     this.recalculateAllAllocations();
   }
 
+  /**
+   * Thêm mới một mặt hàng SKU kèm lô hàng khởi tạo ban đầu vào danh mục tồn kho.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Object}
+   */
   addNewInventoryProduct({ sku, name, category, unit, price, initialQty, batchCode, expiryDate }) {
     const cleanSku = String(sku || "").trim().toUpperCase();
     const cleanName = String(name || "").trim();
@@ -2414,6 +2786,12 @@ class OMSEngine {
     return { success: true, item: newItem };
   }
 
+  /**
+   * Cập nhật trạng thái xác nhận sàn (CONFIRMED / UNCONFIRMED) của một đơn hàng và tính lại phân bổ giữ hàng.
+   * @param {*} orderId - Tham số đầu vào `orderId`.
+   * @param {*} forceState - Tham số đầu vào `forceState`.
+   * @returns {Object|null}
+   */
   toggleOrderConfirmation(orderId, forceState) {
     const ord = this.orders.find((o) => o.orderId === orderId);
     if (!ord || ord.platformStatus === "CANCELLED" || ord.status === "INVALID") return null;
@@ -2439,6 +2817,13 @@ class OMSEngine {
   }
 
   // Chuyển trạng thái vận đơn (Chờ lấy hàng / Đang giao hàng / Giao thành công / Giao thất bại)
+  /**
+   * Chuyển đổi trạng thái giao nhận vận đơn, cập nhật lịch sử hành trình, tiến độ phần trăm và trạng thái liên kết.
+   * @param {*} trackingCode - Tham số đầu vào `trackingCode`.
+   * @param {*} nextStatus - Tham số đầu vào `nextStatus`.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Object|null}
+   */
   updateShipmentStatus(trackingCode, nextStatus, options = {}) {
     const code = String(trackingCode || "").trim();
     if (!code || !Array.isArray(this.shipments)) return null;
@@ -2500,6 +2885,11 @@ class OMSEngine {
     return shipment;
   }
 
+  /**
+   * Trả về nhãn trạng thái xử lý đơn hàng bằng tiếng Việt phục vụ hiển thị và nhật ký đối chiếu.
+   * @param {*} ord - Tham số đầu vào `ord`.
+   * @returns {string}
+   */
   getOrderStatusTextVi(ord) {
     if (!ord) return "Không xác định";
     if (ord.platformStatus === "CANCELLED" || ord.status === "CANCELLED") return "Đã hủy";
@@ -2510,6 +2900,11 @@ class OMSEngine {
     return "Đang xử lý";
   }
 
+  /**
+   * Trả về nhãn trạng thái vận chuyển tiếng Việt tương ứng với mã trạng thái vận đơn.
+   * @param {*} statusCode - Tham số đầu vào `statusCode`.
+   * @returns {string}
+   */
   getShipmentStatusTextVi(statusCode) {
     const st = String(statusCode || "PENDING_PICKUP").toUpperCase();
     if (st === "IN_TRANSIT") return "Đang giao hàng";
@@ -2519,6 +2914,10 @@ class OMSEngine {
   }
 
   // Tính dấu vân tay dữ liệu vận hành chuẩn hóa (đơn hàng, tồn kho/lô hàng, vận đơn, lịch sử vận đơn — bỏ qua trường thời gian hiển thị/UI tạm)
+  /**
+   * Tính dấu vân tay trạng thái vận hành (đơn hàng, tồn kho, lô hàng, vận đơn) để so sánh sai khác với bản gốc Google Sheets khi tắt Chế độ thử nghiệm.
+   * @returns {string}
+   */
   computeOperationalFingerprint() {
     const normStr = (v) => String(v === null || v === undefined ? "" : v).trim();
     const normNum = (v) => {
@@ -2643,6 +3042,10 @@ class OMSEngine {
   }
 
   // Chụp bản lưu sâu trạng thái vận hành ngay trước thao tác để hỗ trợ Hoàn tác 1 bước
+  /**
+   * Chụp bản sao trạng thái nghiệp vụ trước khi thao tác để phục vụ cơ chế Đối chiếu Trước → Sau và Hoàn tác 1 bước.
+   * @returns {Object}
+   */
   captureOperationalSnapshot() {
     return {
       initialInventory: JSON.parse(JSON.stringify(window.INITIAL_INVENTORY || [])),
@@ -2658,12 +3061,23 @@ class OMSEngine {
   }
 
   // Xóa sạch trạng thái hoàn tác và lịch sử snapshot tạm trong RAM khi chuyển phiên / đăng xuất
+  /**
+   * Xóa bản ghi thao tác có thể hoàn tác hiện tại.
+   * @returns {void}
+   */
   clearReversibleAction() {
     this.lastActionUndoRecord = null;
     this.actionHistoryDiffs = [];
   }
 
   // Suy luận phân hệ phát sinh hành động cho kiểm soát phân quyền Thanh Hoàn tác
+  /**
+   * Xác định mã phân hệ nguồn gắn với thao tác vừa ghi nhận để hiển thị thanh hoàn tác đúng ngữ cảnh.
+   * @param {*} actionType - Tham số đầu vào `actionType`.
+   * @param {*} explicitModuleKey - Tham số đầu vào `explicitModuleKey`.
+   * @param {*} sourceTab - Tham số đầu vào `sourceTab`.
+   * @returns {string}
+   */
   resolveReversibleModuleKey(actionType, explicitModuleKey = "", sourceTab = "") {
     const norm = (k) => {
       const raw = String(k || "").trim();
@@ -2775,6 +3189,11 @@ class OMSEngine {
   }
 
   // Hoàn tác chính xác 1 bước vừa làm + ghi nhận ngay vào Nhật ký Hệ thống (chỉ phát tối đa 1 lệnh SYNC_ALL khi tắt Chế độ thử nghiệm)
+  /**
+   * Thực thi hoàn tác 1 bước về bản chụp trạng thái trước đó, ghi nhật ký kiểm toán và phát đúng 1 nhịp đồng bộ.
+   * @param {*} actorUser - Tham số đầu vào `actorUser`.
+   * @returns {Object}
+   */
   undoLastAction(actorUser = null) {
     const rec = this.lastActionUndoRecord;
     if (!rec || !rec.snapshot) {
@@ -2880,7 +3299,13 @@ window.normalizePhoneVN = (val) => window.omsEngine.normalizePhoneVN(val);
 // ============================================================================
 // BỘ ĐỒNG BỘ DỮ LIỆU 2 CHIỀU GIỮA THIẾT BỊ & SỔ GOOGLE SHEETS (6 TRANG TÍNH)
 // ============================================================================
+/**
+ * Lớp trung gian lưu trữ lai (Hybrid Persistence) quản lý đồng bộ hai chiều giữa bộ nhớ trình duyệt (LocalStorage), đa tab trình duyệt và Backend Google Apps Script / Google Sheets.
+ */
 class CloudSyncAdapter {
+  /**
+   * Khởi tạo cấu hình đồng bộ CloudSyncAdapter, tự di trú URL Web App cũ, dọn bộ đệm legacy và thiết lập cờ bảo vệ chống ghi đè khi khởi động.
+   */
   constructor() {
     this.DATASET_VERSION = "FASHION_2026_V4";
     this.MIN_FASHION_SKU_COUNT = 25;
@@ -2933,6 +3358,10 @@ class CloudSyncAdapter {
   }
 
   // Thanh lọc tức thì bộ nhớ tạm V3 cũ hoặc nhãn "(Lưu trên máy)" của bản cũ
+  /**
+   * Dọn dẹp các khóa lưu trữ phiên bản cũ (V3) hoặc bản chụp chứa mã sản phẩm cũ khỏi LocalStorage.
+   * @returns {void}
+   */
   purgeLegacyStorageCache() {
     try {
       if (localStorage.getItem(this.LEGACY_ENGINE_STATE_KEY) !== null) {
@@ -2967,6 +3396,11 @@ class CloudSyncAdapter {
   }
 
   // Kiểm định xem bản chụp trong bộ nhớ thiết bị có chứa dữ liệu cũ (5 mã cũ / đơn 261022 / khác FASHION_2026_V4) không
+  /**
+   * Kiểm tra bản chụp dữ liệu LocalStorage có chứa mã sản phẩm cũ hoặc cấu trúc hỏng cần loại bỏ hay không.
+   * @param {*} parsed - Tham số đầu vào `parsed`.
+   * @returns {boolean}
+   */
   isLegacyOrCorruptedSnapshot(parsed) {
     if (!parsed || typeof parsed !== "object") return true;
     if (parsed.datasetVersion !== this.DATASET_VERSION) return true;
@@ -3003,6 +3437,11 @@ class CloudSyncAdapter {
     return false;
   }
 
+  /**
+   * Làm sạch chuỗi nhãn thời điểm đồng bộ gần nhất trước khi hiển thị lên giao diện Cài đặt.
+   * @param {*} rawLabel - Tham số đầu vào `rawLabel`.
+   * @returns {string}
+   */
   sanitizeLastSyncLabel(rawLabel) {
     const s = String(rawLabel || "Chưa đồng bộ");
     return s
@@ -3013,12 +3452,20 @@ class CloudSyncAdapter {
       .replace(/\(Google Sheets\)/gi, "(Đã gửi Google Sheets)");
   }
 
+  /**
+   * Định dạng thời gian đồng bộ hiện tại theo chuẩn DD/MM/YYYY HH:mm:ss.
+   * @returns {string}
+   */
   formatNow() {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
 
+  /**
+   * Nạp cấu hình đường dẫn Web App, khóa bảo mật và trạng thái Chế độ thử nghiệm từ LocalStorage.
+   * @returns {Object}
+   */
   loadConfig() {
     const defaultUrl = this.DEFAULT_ENDPOINT_URL;
     try {
@@ -3048,6 +3495,11 @@ class CloudSyncAdapter {
     };
   }
 
+  /**
+   * Cập nhật và lưu cấu hình đồng bộ xuống LocalStorage.
+   * @param {*} partial - Tham số đầu vào `partial`.
+   * @returns {void}
+   */
   saveConfig(partial = {}) {
     if (partial.endpointUrl !== undefined) {
       this.endpointUrl = String(partial.endpointUrl || "").trim();
@@ -3078,6 +3530,10 @@ class CloudSyncAdapter {
     this.notifyUI();
   }
 
+  /**
+   * Ủy quyền tính dấu vân tay dữ liệu nghiệp vụ từ OMSEngine để đối soát với mốc Google Sheets.
+   * @returns {string}
+   */
   computeOperationalFingerprint() {
     if (window.omsEngine && typeof window.omsEngine.computeOperationalFingerprint === "function") {
       return window.omsEngine.computeOperationalFingerprint();
@@ -3085,11 +3541,20 @@ class CloudSyncAdapter {
     return "";
   }
 
+  /**
+   * Ghi nhận dấu vân tay trạng thái chuẩn mới nhất sau mỗi lần tải về (PULL_ALL) hoặc đẩy lên (SYNC_ALL) thành công.
+   * @returns {void}
+   */
   updateCloudBaselineFingerprint() {
     this.cloudBaselineFingerprint = this.computeOperationalFingerprint();
     return this.cloudBaselineFingerprint;
   }
 
+  /**
+   * Ghi nhận một thay đổi phát sinh trong Chế độ thử nghiệm (Sandbox) mà không gửi dữ liệu lên Google Sheets.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {void}
+   */
   recordSandboxChange({ actionType, actionLabel, targetCode, summary } = {}) {
     if (!this.isSandboxMode) return;
     if (!Array.isArray(this.sandboxPendingChanges)) {
@@ -3104,11 +3569,21 @@ class CloudSyncAdapter {
     });
   }
 
+  /**
+   * Xóa hàng đợi thay đổi thử nghiệm sau khi đã đồng bộ hoặc hủy thay đổi.
+   * @returns {void}
+   */
   clearSandboxPendingChanges() {
     this.sandboxPendingChanges = [];
   }
 
   // Bật / Tắt Chế độ thử nghiệm: không tự động kéo xóa hay đẩy Google Sheets; chỉ ghi Nhật ký Nghiệp vụ & cảnh báo khi có thay đổi thực khác bản gốc Google Sheets
+  /**
+   * Bật hoặc tắt Chế độ thử nghiệm (Sandbox Mode), tự động đối chiếu dấu vân tay với bản gốc Google Sheets khi tắt.
+   * @param {*} enabled - Tham số đầu vào `enabled`.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Object}
+   */
   setSandboxMode(enabled, options = {}) {
     const nextState = Boolean(enabled);
     const silent = Boolean(options && options.silent);
@@ -3176,6 +3651,10 @@ class CloudSyncAdapter {
   }
 
   // 1. Lưu tức thì toàn bộ 6 bảng dữ liệu vào bộ nhớ trình duyệt trên máy
+  /**
+   * Lưu tức thời toàn bộ trạng thái đơn hàng, tồn kho, lô hàng, vận đơn và cấu hình kênh xuống LocalStorage (0ms).
+   * @returns {void}
+   */
   saveLocalStateSnapshot() {
     if (!window.omsEngine) return;
     if (this.isSandboxMode) return;
@@ -3202,6 +3681,10 @@ class CloudSyncAdapter {
   }
 
   // 2. Khôi phục toàn bộ dữ liệu (bao gồm bảng Vận đơn) từ bộ nhớ thiết bị
+  /**
+   * Khôi phục trạng thái vận hành từ bản chụp LocalStorage hợp lệ khi khởi động ứng dụng.
+   * @returns {boolean}
+   */
   restoreLocalStateSnapshot() {
     if (!window.omsEngine) return false;
     try {
@@ -3249,6 +3732,11 @@ class CloudSyncAdapter {
   }
 
   // 3. Đặt lịch tự động cập nhật sang Google Sheets
+  /**
+   * Lập lịch đẩy dữ liệu lên Google Sheets có gom nhóm (debounce 350ms) kèm chốt chặn isPulling và chế độ thử nghiệm.
+   * @param {*} reason - Tham số đầu vào `reason`.
+   * @returns {void}
+   */
   scheduleCloudPush(reason = "AUTO_SYNC") {
     if (this.isSandboxMode) {
       if (this.pushDebounceTimer) {
@@ -3299,6 +3787,10 @@ class CloudSyncAdapter {
     }, 350);
   }
 
+  /**
+   * Trích xuất mã phiên làm việc (sessionToken) hiện tại từ UserAuthManager để đính kèm yêu cầu API.
+   * @returns {string}
+   */
   getActiveSessionToken() {
     return (
       (window.userAuth && window.userAuth.currentUser && String(window.userAuth.currentUser.sessionToken || "").trim()) ||
@@ -3306,6 +3798,11 @@ class CloudSyncAdapter {
     );
   }
 
+  /**
+   * Xử lý phản hồi thu hồi phiên (UNAUTHORIZED/SESSION_REVOKED) từ máy chủ và kích hoạt đăng xuất an toàn.
+   * @param {*} message - Tham số đầu vào `message`.
+   * @returns {void}
+   */
   handleSessionRevokedResponse(message) {
     const msg = String(message || "Phiên làm việc đã kết thúc hoặc tài khoản bị từ chối quyền truy cập.").trim();
     if (window.AppUI && typeof window.AppUI.handleForcedSessionKickout === "function") {
@@ -3322,6 +3819,11 @@ class CloudSyncAdapter {
   }
 
   // 3b. Gửi riêng Nhật ký hoạt động (tuyệt đối không chạm vào DatHang, TonKho, LuuKho, VanDon và không ghi đè NhanSu)
+  /**
+   * Gửi yêu cầu HTTP POST (action AUDIT_LOGS_SYNC) đồng bộ riêng nhật ký vận hành lên bảng NhatKy mà không ghi đè dữ liệu nghiệp vụ khác.
+   * @param {*} reason - Tham số đầu vào `reason`.
+   * @returns {Promise<Object>}
+   */
   async pushUsersAndLogsOnly(reason = "AUDIT_LOGS_SYNC") {
     if (this.isSandboxMode) {
       return {
@@ -3342,6 +3844,7 @@ class CloudSyncAdapter {
     };
     if (sessionToken) payload.sessionToken = sessionToken;
     try {
+      // [BACKEND API] Gọi HTTP REST tới Google Apps Script Web App (/exec) đồng bộ/xác thực với Google Sheets
       const response = await fetch(this.endpointUrl, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -3361,6 +3864,12 @@ class CloudSyncAdapter {
   }
 
   // 4. Gửi 5 bảng nghiệp vụ (DatHang, TonKho, LuuKho, VanDon, NhatKy) lên Google Sheets — bảo vệ tuyệt đối NhanSu
+  /**
+   * Gửi yêu cầu HTTP POST (action SYNC_ALL) đồng bộ 5 bảng nghiệp vụ (DatHang, TonKho, LuuKho, VanDon, NhatKy) lên Google Apps Script (tách biệt hoàn toàn bảng NhanSu).
+   * @param {*} reason - Tham số đầu vào `reason`.
+   * @param {*} silent - Tham số đầu vào `silent`.
+   * @returns {Promise<Object>}
+   */
   async pushStateToCloud(reason = "MANUAL_PUSH", silent = false) {
     if (this.isSandboxMode) {
       this.notifyUI();
@@ -3449,6 +3958,7 @@ class CloudSyncAdapter {
     if (activeTok) payload.sessionToken = activeTok;
 
     try {
+      // [BACKEND API] Gọi HTTP REST tới Google Apps Script Web App (/exec) đồng bộ/xác thực với Google Sheets
       const response = await fetch(this.endpointUrl, {
         method: "POST",
         headers: {
@@ -3511,6 +4021,11 @@ class CloudSyncAdapter {
   }
 
   // Chuẩn hóa hồ sơ nhân sự sạch tải về từ Google Sheets (0 chữ rõ, lọc ẩn tài khoản dự phòng)
+  /**
+   * Chuẩn hóa danh sách hồ sơ nhân sự tải từ máy chủ, bảo đảm không tồn tại dữ liệu nhạy cảm phía trình duyệt.
+   * @param {*} pulledUsers - Tham số đầu vào `pulledUsers`.
+   * @returns {Array<Object>}
+   */
   sanitizePulledStaffProfiles(pulledUsers) {
     const list = Array.isArray(pulledUsers) ? pulledUsers : [];
     const auth = window.userAuth;
@@ -3521,6 +4036,10 @@ class CloudSyncAdapter {
   }
 
   // Nhịp kiểm tra nền siêu nhẹ (POST thuần CacheService phía máy chủ, 0 khóa ghi, không đưa sessionToken lên URL)
+  /**
+   * Gửi nhịp tim định kỳ (POST action HEARTBEAT) tới Backend (thuần CacheService) để kiểm tra hiệu lực phiên, phiên bản dữ liệu, khách chờ duyệt và danh sách người dùng trực tuyến.
+   * @returns {Promise<Object>}
+   */
   async sendHeartbeat() {
     if (!this.endpointUrl || typeof fetch !== "function") {
       return { status: "SKIPPED" };
@@ -3530,6 +4049,7 @@ class CloudSyncAdapter {
       return { status: "SKIPPED" };
     }
     try {
+      // [BACKEND API] Gọi HTTP REST tới Google Apps Script Web App (/exec) đồng bộ/xác thực với Google Sheets
       const response = await fetch(this.endpointUrl, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -3573,6 +4093,10 @@ class CloudSyncAdapter {
   }
 
   // Chỉ tải làm mới danh sách nhân sự/khách chờ duyệt mà không đóng hộp thoại đang mở và không ghi đè dữ liệu thử nghiệm
+  /**
+   * Tải ngầm danh sách nhân sự cập nhật mới nhất từ máy chủ mà không làm gián đoạn giao diện đang thao tác.
+   * @returns {Promise<Object>}
+   */
   async pullStaffUsersSilent() {
     if (!this.endpointUrl || typeof fetch !== "function" || !window.userAuth) {
       return { success: false, mode: "SKIPPED" };
@@ -3582,6 +4106,7 @@ class CloudSyncAdapter {
       const activeTok = this.getActiveSessionToken();
       const tokParam = activeTok ? `&sessionToken=${encodeURIComponent(activeTok)}` : "";
       const url = `${this.endpointUrl}${sep}action=PULL_ALL${tokParam}&t=${Date.now()}`;
+      // [BACKEND API] Gọi HTTP REST tới Google Apps Script Web App (/exec) đồng bộ/xác thực với Google Sheets
       const response = await fetch(url, { method: "GET" });
       const resJson = await response.json();
       if (resJson && resJson.status === "SESSION_REVOKED") {
@@ -3637,12 +4162,22 @@ class CloudSyncAdapter {
     }
   }
 
+  /**
+   * Phương thức bọc gọi pullStateFromCloud() phục vụ tương thích giao diện gọi thống nhất.
+   * @param {*} options - Tham số đầu vào `options`.
+   * @returns {Promise<Object>}
+   */
   async pullFromCloud(options = {}) {
     const silentFlag = typeof options === "boolean" ? options : Boolean(options && options.silent);
     return this.pullStateFromCloud(silentFlag);
   }
 
   // 5. Tải dữ liệu chuẩn từ Google Sheets về ứng dụng ODOMS
+  /**
+   * Gửi yêu cầu HTTP GET (?action=PULL_ALL) tải toàn bộ dữ liệu 6 trang tính Google Sheets về trình duyệt, khóa cờ isPulling chống đẩy ngược và cập nhật giao diện.
+   * @param {*} silentOrOpts - Tham số đầu vào `silentOrOpts`.
+   * @returns {Promise<Object>}
+   */
   async pullStateFromCloud(silentOrOpts = false) {
     const silent = typeof silentOrOpts === "object" && silentOrOpts !== null ? Boolean(silentOrOpts.silent) : Boolean(silentOrOpts);
     if (!this.endpointUrl) {
@@ -3668,6 +4203,7 @@ class CloudSyncAdapter {
       const activeTok = this.getActiveSessionToken();
       const tokParam = activeTok ? `&sessionToken=${encodeURIComponent(activeTok)}` : "";
       const url = `${this.endpointUrl}${sep}action=PULL_ALL${tokParam}&t=${Date.now()}`;
+      // [BACKEND API] Gọi HTTP REST tới Google Apps Script Web App (/exec) đồng bộ/xác thực với Google Sheets
       const response = await fetch(url, { method: "GET" });
       const resJson = await response.json();
 
@@ -3884,6 +4420,10 @@ class CloudSyncAdapter {
   }
 
   // 6. Đồng bộ thời gian thực giữa các cửa sổ trình duyệt đang mở trên cùng máy
+  /**
+   * Đăng ký sự kiện storage để đồng bộ tức thời trạng thái kho, đơn hàng, nhân sự và nhật ký giữa nhiều tab trình duyệt mở cùng lúc.
+   * @returns {void}
+   */
   initCrossTabSync() {
     window.addEventListener("storage", (event) => {
       if (!event.key || this.isSandboxMode) return;
@@ -3906,6 +4446,11 @@ class CloudSyncAdapter {
     });
   }
 
+  /**
+   * Phát thông báo cập nhật lại giao diện AppUI sau khi dữ liệu đám mây hoặc trạng thái đồng bộ thay đổi.
+   * @param {*} shouldRenderAll - Tham số đầu vào `shouldRenderAll`.
+   * @returns {void}
+   */
   notifyUI(shouldRenderAll = false) {
     if (window.AppUI) {
       if (typeof window.AppUI.updateCloudSyncStatusUI === "function") {
